@@ -1,0 +1,22 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="84.15" height="42.075" viewBox="0 0 84.15 42.075" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Rectangle 37">
+<rect id="Rectangle" width="84.15" height="42.075" fill="url(#paint0_linear_0_491)"/>
+<mask id="mask0_0_491" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="85" height="43">
+<rect id="Rectangle_2" width="84.15" height="42.075" fill="white"/>
+</mask>
+<g mask="url(#mask0_0_491)">
+<rect id="Rectangle_3" opacity="0.3" x="33.66" y="59.4029" width="96.7974" height="23.3031" transform="rotate(-30 33.66 59.4029)" fill="white"/>
+<path id="Path 166" d="M45.3115 19.0493C44.7753 19.0493 44.3406 18.6146 44.3406 18.0784C44.3406 17.5421 44.7753 17.1074 45.3115 17.1074L63.3437 17.1074C63.8799 17.1074 64.3146 17.5421 64.3146 18.0784C64.3146 18.6146 63.8799 19.0493 63.3437 19.0493H45.3115Z" fill="white"/>
+<path id="Rectangle_4" opacity="0.15" d="M0 0H23.9504V42.7223H0V0Z" fill-rule="evenodd" clip-rule="evenodd" fill="#001D4B"/>
+<path id="Oval" d="M-14.329 40.7804C-14.329 49.7178 -7.0838 56.9631 1.85365 56.9631C10.7911 56.9631 18.0363 49.7178 18.0363 40.7804C18.0363 31.8429 10.7911 24.5977 1.85365 24.5977C-7.0838 24.5977 -14.329 31.8429 -14.329 40.7804ZM11.5633 40.7804C11.5633 46.1429 7.21612 50.49 1.85365 50.49C-3.50882 50.49 -7.85596 46.1429 -7.85596 40.7804C-7.85596 35.4179 -3.50882 31.0708 1.85365 31.0708C7.21612 31.0708 11.5633 35.4179 11.5633 40.7804Z" fill-rule="evenodd" clip-rule="evenodd" fill="#E0987C"/>
+<path id="Path 182" d="M0 8.58858V7.82358H84.15V8.58858H0Z" fill="#D33234"/>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_491" x1="110.854" y1="20.1605" x2="57.9344" y2="-35.8545" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFB966"/>
+<stop offset="1" stop-color="#FF895F"/>
+<stop offset="1" stop-color="#FF895F"/>
+</linearGradient>
+</defs>
+</svg>

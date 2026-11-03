@@ -1,0 +1,21 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="29.368" height="21.1895" viewBox="0 0 29.368 21.1895" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Rectangle 50">
+<path id="Rectangle" d="M0 0H29.368V11.8295C29.368 16.9989 25.1774 21.1895 20.008 21.1895H9.35999C4.19061 21.1895 0 16.9989 0 11.8295V0Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint0_linear_0_515)"/>
+<mask id="mask0_0_515" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="30" height="22">
+<path id="Rectangle_2" d="M0 0H29.368V11.8295C29.368 16.9989 25.1774 21.1895 20.008 21.1895H9.35999C4.19061 21.1895 0 16.9989 0 11.8295V0Z" fill-rule="evenodd" clip-rule="evenodd" fill="white"/>
+</mask>
+<g mask="url(#mask0_0_515)">
+<g id="Group 119">
+<path id="Path 180" d="M-1.19408 4.34505V3.79905H30.0459V4.34505H-1.19408Z" fill="#7297C4"/>
+<path id="Path 180_2" d="M-1.19408 7.9895V7.4435H30.0459V7.9895H-1.19408Z" fill="#7297C4"/>
+</g>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_515" x1="0.682085" y1="-15.0836" x2="-26.115" y2="31.2083" gradientUnits="userSpaceOnUse">
+<stop stop-color="#CBDDEE"/>
+<stop offset="1" stop-color="#B8D0E6"/>
+<stop offset="1" stop-color="#B8D0E6"/>
+</linearGradient>
+</defs>
+</svg>
