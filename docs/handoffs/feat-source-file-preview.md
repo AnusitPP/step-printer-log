@@ -1,0 +1,76 @@
+# Handoff: feat/source-file-preview
+
+- Date: 2026-12-03
+- Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `0edacc2`, which is based on `feat/sharepoint-source-folder`; merge those first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
+- Status: READY FOR REVIEW
+
+## Request and scope
+
+The user wants to open a preview of a SharePoint source file that looks like an Excel table, with a button that opens the file itself. Asked where the button should open the file, the user chose "Excel ในเครื่อง" (desktop Excel on this machine).
+
+In scope:
+
+- **ดูตัวอย่าง** opens a dialog with one tab per sheet. Each sheet shows an Excel-like grid:
+  - column letters, row numbers and merged cells
+  - sticky headers and both-axis scrolling
+  - numbers right-aligned and formatted from the cell number format
+  - formula results and Excel error values shown as Excel shows them
+- **เปิดใน Excel** opens the workbook in Excel on the machine that runs the server.
+- Both buttons appear on each row of the SharePoint card at `/printer/import`, and in the Dashboard list of files that need review.
+
+Out of scope (follow-ups):
+
+- Editing cells in the preview.
+- Cell colours, fonts and column widths.
+- Opening the file in Excel Online / SharePoint.
+
+## Changes
+
+| File | Change |
+|---|---|
+| `src/shared/components/ui/dialog.tsx`, `tabs.tsx` | Official shadcn `dialog` and `tabs` (new-york, radix-ui, which is already a dependency). The CLI rewrote the `cn` import to an npm package named `cn` and added it to `package.json`. I reverted that dependency and pointed the import at `@/shared/lib/utils`. There are no `package.json` or lockfile changes. |
+| `src/features/printer-dashboard/domain/workbook-grid.ts` | `SheetGrid`/`WorkbookGrid` types, `columnLabel()` (A…Z, AA…) and `mergeLayout()` (row/col spans for merges, clipped to visible rows). Pure. |
+| `src/features/printer-dashboard/infrastructure/parse-monthly-workbook.ts` | `readWorkbookGrid(buffer, name, maxRows = 500)`. It reuses `loadWorkbook`, so the same archive, sheet, row and column limits and the drawing workaround apply. Cells show their display text. Formula results and error values are shown instead of throwing. |
+| `src/features/printer-dashboard/infrastructure/source-folder.ts` | The path checks from `read()` moved into `resolve(path)`, which returns the absolute path. `read()` uses it, and the behaviour is unchanged. |
+| `src/features/printer-dashboard/infrastructure/open-file.ts` | `openWithDefaultApp(path)` runs `spawn("explorer.exe", [path])` with no shell, detached. It returns 501 on non-Windows. |
+| `src/features/printer-dashboard/infrastructure/request-body.ts` | `readSourcePath(request)`: the shared `{path}` body parser with the 4096-byte streaming limit. |
+| `src/app/api/printer/source/route.ts` | Uses `readSourcePath`; same behaviour. |
+| `src/app/api/printer/source/preview/route.ts` | New. `POST {path}` with the local-origin guard, `sourceFolder.read` and `readWorkbookGrid`. `no-store`. |
+| `src/app/api/printer/source/open/route.ts` | New. `POST {path}` with the local-origin guard, `sourceFolder.resolve` and `openWithDefaultApp`. |
+| `src/features/printer-dashboard/presentation/source-file-preview.tsx` | `SourceFilePreview` dialog (Dialog, Tabs, Skeleton, Alert, Button) and the `useOpenInExcel` hook. The grid is a plain `<table>`: it needs sticky headers in its own scroll box, which the shadcn Table wrapper prevents. The app's global, unlayered table CSS overrides utilities, so the grid's alignment and padding use important utilities (`text-left!` etc.) instead of changing `globals.css`. |
+| `src/features/printer-dashboard/presentation/source-folder-card.tsx`, `source-sync-bar.tsx` | Adds **ดูตัวอย่าง** / **เปิดใน Excel** buttons and an error Alert when opening fails. |
+| `tests/source-preview.test.ts` | 5 tests: column labels; merge layout; `readWorkbookGrid` on a generated workbook (merge, number format, formula result, `#DIV/0!`, date, rich text, row cap, non-xlsx rejection); `resolve`; `readSourcePath` validation. |
+
+## Verification (Claude)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npm run lint` | Pass |
+| `npm test` | Pass, 59/59 |
+| `npm run build` | Pass. `/api/printer/source/preview` and `/open` are dynamic. |
+| `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged; no dependency changes |
+| Browser, production build on `127.0.0.1:3106`, real synced folder, `IQI_MONTHLY_DATA_DIR` on a scratch copy | The November workbook preview shows tabs EPSON / RICOH / งบ ESPON / งบ Ricoh, with column letters, row numbers, left-aligned text and right-aligned numbers. **เปิดใน Excel** opened `november_epson-ricoh_70.xlsx` in desktop Excel. The window title was confirmed with `Get-Process EXCEL`. The Dashboard review list shows both buttons for `Oct_70/october_epson-ricoh_70.xlsx`. |
+| API probes | `/open` with `../x.xlsx` returned 404, and a foreign Origin returned 403. `/preview` of November returned 4 sheets (EPSON 27×14, RICOH 18×12 with 11 merges, งบ ESPON 26×6, งบ Ricoh 13×6). |
+
+## Deployment notes
+
+- New or changed dependencies: none.
+- Environment variables: none new (uses `IQI_SOURCE_DIR`).
+- **เปิดใน Excel** opens the file on the machine that runs the Next.js server. That is the user's desktop in this local deployment. On a server without a desktop session or on non-Windows hosts, it does nothing useful (non-Windows returns 501). Requests are limited to localhost with the same Origin.
+- Data / storage impact: read-only; nothing is written.
+- Rollback plan: revert the branch.
+
+## Risks and questions for the reviewer
+
+- `explorer.exe <path>` uses the Windows file association, and `.xlsx` normally means Excel. The path is passed as one argument with no shell, and it is always a validated workbook under `IQI_SOURCE_DIR`.
+- Display formatting covers the common formats (`#,##0`, `0.00`, `%`, dates as ISO). Other custom formats show the raw number.
+- The preview shows up to 500 rows per sheet and says when more exist. Workbooks are already capped at 3000 rows × 60 columns by `loadWorkbook`.
+
+## Codex review
+
+- Verdict:
+- Scope check:
+- Deployment readiness:
+- Items to fix:
+  1.
