@@ -22,6 +22,10 @@ const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 function fakeSource(
   files: Record<string, string | { error: string }>,
   total = Object.keys(files).length,
+  {
+    unreadableFolders = [] as string[],
+    scanned = {} as Record<string, string>,
+  } = {},
 ) {
   const source: SourceFileReader = {
     async scan() {
@@ -31,15 +35,22 @@ function fakeSource(
         folder: path.includes("/") ? path.split("/")[0] : "",
         size: 1,
         modifiedAt: "2026-12-01T00:00:00.000Z",
-        sha256: typeof content === "string" ? hash(content) : null,
+        // `scanned` overrides the content seen when listing (the file
+        // changed between the listing and the read).
+        sha256:
+          typeof content === "string" ? hash(scanned[path] ?? content) : null,
         error: typeof content === "string" ? null : content.error,
       }));
-      return { files: listed, total };
+      return { files: listed, total, unreadableFolders };
     },
     async read(path) {
       const content = files[path];
       if (typeof content !== "string") throw new ImportError("อ่านไฟล์ไม่ได้");
-      return { name: path.split("/").pop()!, bytes: Buffer.from(content) };
+      return {
+        name: path.split("/").pop()!,
+        bytes: Buffer.from(content),
+        sha256: hash(content),
+      };
     },
   };
   return source;
@@ -296,4 +307,79 @@ test("a capped listing stops the sync without writing", async () => {
   assert.match(result.stopped ?? "", /101 ไฟล์/);
   assert.deepEqual(repository.imports.map((r) => r.id), ["old-2570-2"]);
   assert.deepEqual(repository.history, []);
+});
+
+test("an unreadable subfolder stops the sync without writing", async () => {
+  const repository = new MemoryRepository([imported(2570, 2, "2570-2#old")]);
+  const result = await syncSourceFolder(
+    // Nov_70 could not be listed; it may hold a second November workbook.
+    fakeSource({ "Dec_70/nov.xlsx": "2570-2#new" }, 1, {
+      unreadableFolders: ["Nov_70"],
+    }),
+    workbooks,
+    repository,
+  );
+  assert.deepEqual(result.imported, []);
+  assert.deepEqual(result.review, []);
+  assert.match(result.stopped ?? "", /Nov_70.*ตรวจรายการได้ไม่ครบ/);
+  assert.deepEqual(repository.imports.map((r) => r.id), ["old-2570-2"]);
+  assert.deepEqual(repository.history, []);
+});
+
+test("already-imported is decided from the bytes that are read, not the listing hash", async () => {
+  // The listing saw other bytes, but the file now matches the active import:
+  // nothing is written and no history is added.
+  const unchanged = new MemoryRepository([imported(2570, 2, "2570-2#same")]);
+  const settled = await syncSourceFolder(
+    fakeSource({ "Nov_70/nov.xlsx": "2570-2#same" }, 1, {
+      scanned: { "Nov_70/nov.xlsx": "2570-2#while-syncing" },
+    }),
+    workbooks,
+    unchanged,
+  );
+  assert.deepEqual(settled.imported, []);
+  assert.deepEqual(settled.review, []);
+  assert.deepEqual(unchanged.imports.map((r) => r.id), ["old-2570-2"]);
+  assert.deepEqual(unchanged.history, []);
+
+  // The listing matched the active import, but the bytes read have changed:
+  // the new content replaces the month and the old record goes to history.
+  const changed = new MemoryRepository([imported(2570, 2, "2570-2#same")]);
+  const updated = await syncSourceFolder(
+    fakeSource({ "Nov_70/nov.xlsx": "2570-2#edited" }, 1, {
+      scanned: { "Nov_70/nov.xlsx": "2570-2#same" },
+    }),
+    workbooks,
+    changed,
+  );
+  assert.deepEqual(
+    updated.imported.map(({ path, replaced }) => ({ path, replaced })),
+    [{ path: "Nov_70/nov.xlsx", replaced: true }],
+  );
+  assert.equal(changed.imports[0].sourceHash, hash("2570-2#edited"));
+  assert.deepEqual(changed.history.map((r) => r.id), ["old-2570-2"]);
+
+  // A file whose read bytes match an import still counts for its heading
+  // month, so a second file for that month is not written.
+  const pair = new MemoryRepository([imported(2570, 2, "2570-2#same")]);
+  const both = await syncSourceFolder(
+    fakeSource(
+      {
+        "Nov_70/a.xlsx": "2570-2#same",
+        "Nov_70/b.xlsx": "2570-2#other",
+      },
+      2,
+      { scanned: { "Nov_70/a.xlsx": "2570-2#while-syncing" } },
+    ),
+    workbooks,
+    pair,
+  );
+  assert.deepEqual(both.imported, []);
+  assert.deepEqual(both.review, [
+    {
+      path: "Nov_70/b.xlsx",
+      reason: "มีหลายไฟล์เป็นเดือนเดียวกัน กรุณาเลือกไฟล์ที่ถูกต้องที่หน้านำเข้า",
+    },
+  ]);
+  assert.deepEqual(pair.history, []);
 });

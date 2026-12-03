@@ -83,10 +83,16 @@ export class SourceFolder {
 
   /**
    * Lists at most 100 workbooks (see list()) and reports how many eligible
-   * workbooks exist, so callers can tell when the listing is incomplete.
+   * workbooks exist and which subfolders could not be read, so callers can
+   * tell when the listing is incomplete. The listing itself keeps every
+   * workbook that could be found.
    */
-  async scan(): Promise<{ files: SourceFile[]; total: number }> {
-    if (!this.root) return { files: [], total: 0 };
+  async scan(): Promise<{
+    files: SourceFile[];
+    total: number;
+    unreadableFolders: string[];
+  }> {
+    if (!this.root) return { files: [], total: 0, unreadableFolders: [] };
     const root = this.root;
     let entries;
     try {
@@ -98,15 +104,22 @@ export class SourceFolder {
       );
     }
     const found: { folder: string; name: string }[] = [];
+    const unreadableFolders: string[] = [];
     for (const entry of entries) {
       if (entry.isFile() && isWorkbook(entry.name))
         found.push({ folder: "", name: entry.name });
-      else if (entry.isDirectory())
-        for (const child of await readdir(join(root, entry.name), {
-          withFileTypes: true,
-        }).catch(() => []))
+      else if (entry.isDirectory()) {
+        let children;
+        try {
+          children = await this.readFolder(join(root, entry.name));
+        } catch {
+          unreadableFolders.push(entry.name);
+          continue;
+        }
+        for (const child of children)
           if (child.isFile() && isWorkbook(child.name))
             found.push({ folder: entry.name, name: child.name });
+      }
     }
     found.sort(
       (a, b) =>
@@ -117,7 +130,12 @@ export class SourceFolder {
       LIST_CONCURRENCY,
       ({ folder, name }) => this.describe(folder, name),
     );
-    return { files, total: found.length };
+    return { files, total: found.length, unreadableFolders };
+  }
+
+  /** Lists one subfolder; a seam so tests can simulate a failing read. */
+  protected readFolder(path: string) {
+    return readdir(path, { withFileTypes: true });
   }
 
   /** Never throws: one file vanishing or failing mid-sync must not hide the others. */
@@ -187,9 +205,11 @@ export class SourceFolder {
       if (!file.isFile()) throw missing;
       if (file.size > this.maxBytes)
         throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
+      const bytes = await readCapped(join(this.root, ...segments), this.maxBytes);
       return {
         name: segments[segments.length - 1],
-        bytes: await readCapped(join(this.root, ...segments), this.maxBytes),
+        bytes,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
       };
     } catch (error) {
       if (error instanceof ImportError) throw error;

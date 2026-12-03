@@ -242,3 +242,40 @@ test("scan reports the full workbook count when the listing is capped", async ()
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("scan reports subfolders it could not list and keeps the rest for the UI", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await mkdir(join(root, "Oct_70"));
+    await mkdir(join(root, "Nov_70"));
+    await writeFile(join(root, "Oct_70", "oct.xlsx"), "oct");
+    await writeFile(join(root, "Nov_70", "nov.xlsx"), "nov");
+    class FailingFolder extends SourceFolder {
+      protected override readFolder(path: string) {
+        if (path.endsWith("Nov_70")) return Promise.reject(new Error("EACCES"));
+        return super.readFolder(path);
+      }
+    }
+    const folder = new FailingFolder(root);
+    const { files, total, unreadableFolders } = await folder.scan();
+    assert.deepEqual(files.map((file) => file.path), ["Oct_70/oct.xlsx"]);
+    assert.equal(total, 1);
+    assert.deepEqual(unreadableFolders, ["Nov_70"]);
+    // The manual import page still lists what could be read.
+    assert.deepEqual((await folder.list()).map((file) => file.path), ["Oct_70/oct.xlsx"]);
+    assert.deepEqual((await new SourceFolder(root).scan()).unreadableFolders, []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("read returns the hash of the bytes it read", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await writeFile(join(root, "a.xlsx"), "abc");
+    const { bytes, sha256 } = await new SourceFolder(root).read("a.xlsx");
+    assert.equal(sha256, createHash("sha256").update(bytes).digest("hex"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

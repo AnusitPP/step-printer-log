@@ -3,16 +3,20 @@ import {
   type ImportDraft,
   type MonthlyImportRepository,
 } from "../domain/monthly-import";
-import {
-  blockingNotes,
-  sourceFileStatus,
-  type SourceFile,
-} from "../domain/source-file";
+import { blockingNotes, type SourceFile } from "../domain/source-file";
 
 export interface SourceFileReader {
-  /** Listed files (possibly capped) and the number of eligible files. */
-  scan(): Promise<{ files: SourceFile[]; total: number }>;
-  read(path: string): Promise<{ name: string; bytes: Buffer }>;
+  /**
+   * Listed files (possibly capped), the number of eligible files, and the
+   * subfolders whose contents could not be listed.
+   */
+  scan(): Promise<{
+    files: SourceFile[];
+    total: number;
+    unreadableFolders: string[];
+  }>;
+  /** The file's bytes and the SHA-256 of exactly those bytes. */
+  read(path: string): Promise<{ name: string; bytes: Buffer; sha256: string }>;
 }
 
 export interface WorkbookReader {
@@ -42,7 +46,7 @@ export interface ReviewFile {
 
 export interface SourceSyncResult {
   checked: number;
-  /** Set when the sync stopped before writing anything (e.g. capped listing). */
+  /** Set when the sync stopped before writing anything (incomplete listing). */
   stopped: string | null;
   imported: SyncedFile[];
   review: ReviewFile[];
@@ -60,8 +64,10 @@ const reasonOf = (error: unknown) =>
  * for it. Files are grouped by the month in their report headings; a month
  * with more than one file in the folder is never written, counting files
  * that already match stored data (under any month) or that failed a check.
- * When the folder has more workbooks than the listing limit, nothing is
- * written at all and `stopped` explains why.
+ * Whether a file is already imported is decided from the bytes that are
+ * detected and parsed, not from the listing's hash. When the listing is
+ * incomplete (more workbooks than the limit, or a subfolder that could not be
+ * read), nothing is written at all and `stopped` explains why.
  */
 export async function syncSourceFolder(
   source: SourceFileReader,
@@ -69,10 +75,17 @@ export async function syncSourceFolder(
   repository: MonthlyImportRepository,
 ): Promise<SourceSyncResult> {
   const imports = await repository.list();
-  const { files, total } = await source.scan();
+  const { files, total, unreadableFolders } = await source.scan();
   const review: ReviewFile[] = [];
-  // Duplicate detection needs every file; a capped listing could hide a
+  // Duplicate detection needs every file; an incomplete listing could hide a
   // second workbook for a month, so nothing is written automatically.
+  if (unreadableFolders.length)
+    return {
+      checked: files.length,
+      stopped: `อ่านรายการไฟล์ในโฟลเดอร์ ${unreadableFolders.join(", ")} ไม่สำเร็จ ตรวจรายการได้ไม่ครบ จึงไม่ดึงข้อมูลอัตโนมัติ กรุณาตรวจการ sync ของ OneDrive แล้วรีเฟรชอีกครั้ง หรือนำเข้าที่หน้านำเข้า`,
+      imported: [],
+      review: [],
+    };
   if (total > files.length)
     return {
       checked: files.length,
@@ -97,12 +110,14 @@ export async function syncSourceFolder(
     }
     // Every readable file is grouped by the month in its report headings,
     // including files whose bytes are already imported (a manual import may
-    // have stored them under a different month).
-    const alreadyImported =
-      sourceFileStatus(file, imports).kind === "imported";
+    // have stored them under a different month). "Already imported" uses the
+    // hash of the bytes read here, which are the bytes detected and parsed;
+    // the file may have changed since it was listed.
+    let alreadyImported = false;
     let period: string | null = null;
     try {
-      const { name, bytes } = await source.read(file.path);
+      const { name, bytes, sha256 } = await source.read(file.path);
+      alreadyImported = imports.some((record) => record.sourceHash === sha256);
       const detected = (await workbooks.detect(bytes, name)).period;
       if (!detected) {
         inspected.push({
