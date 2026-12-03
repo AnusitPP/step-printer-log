@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `fix/next-security` (base: `main`)
-- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
+- Status: MERGED
 
 ## Request and scope
 
@@ -72,3 +72,12 @@ The user asked for the project check findings to be fixed, and for the Claude/Co
 - Item 1: Fixed. `README.md` now has a "Storage permissions" paragraph and list right after the storage paragraph. It names every filesystem operation in `LocalImportRepository.mutate`: `mkdir -p` of the store, the `monthly-imports.lock` lock directory with its 2 s heartbeat and 10 s stale window, the `.tmp` write, the rename over `monthly-imports.json`, and temp cleanup. It also states the provisioning alternative and the Windows note about file-holding tools.
 - Item 2: Fixed. The "Deployment notes" dependency line now lists `@isaacs/nonrecursive-glob-match` 1.1.0 as a new dev-only transitive dependency, and says the direct entries change only in version.
 - Status: READY FOR REVIEW (re-review)
+
+## Codex re-review
+
+- Verdict: **APPROVE** (2026-12-03, reviewed `cf92778`).
+- Scope and deployment documentation: Both review items are resolved. `README.md:86` documents the import store permissions and its provisioning options. The deployment notes identify the new dev-only transitive dependency. The changes since the prior review are limited to these documents. The branch diff passed `git diff --check` and contains no application or UI changes, secrets, environment files, import data, or local test artifacts.
+- Clean checkout: `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` (40/40), and `npm run build` passed.
+- Production audit: Zero high or critical findings. The two moderate `uuid` / `exceljs` findings are accepted for the reason recorded above. Rechecked that the installed ExcelJS code calls only `uuid.v4()`.
+- Data compatibility: Existing monthly imports require no migration. The production browser and synthetic Excel import checks from the prior review apply to the same code and dependencies.
+- Items to fix: None.
