@@ -10,7 +10,8 @@ import {
 } from "../domain/source-file";
 
 export interface SourceFileReader {
-  list(): Promise<SourceFile[]>;
+  /** Listed files (possibly capped) and the number of eligible files. */
+  scan(): Promise<{ files: SourceFile[]; total: number }>;
   read(path: string): Promise<{ name: string; bytes: Buffer }>;
 }
 
@@ -41,6 +42,8 @@ export interface ReviewFile {
 
 export interface SourceSyncResult {
   checked: number;
+  /** Set when the sync stopped before writing anything (e.g. capped listing). */
+  stopped: string | null;
   imported: SyncedFile[];
   review: ReviewFile[];
 }
@@ -54,8 +57,11 @@ const reasonOf = (error: unknown) =>
  * month that already has data is replaced and the previous record stays in
  * the repository history. Anything that needs a person (blocking notes, unknown
  * period, unreadable files) is returned for review and nothing is written
- * for it. A month with more than one file in the folder is never written,
- * counting files that already match the stored data or that failed a check.
+ * for it. Files are grouped by the month in their report headings; a month
+ * with more than one file in the folder is never written, counting files
+ * that already match stored data (under any month) or that failed a check.
+ * When the folder has more workbooks than the listing limit, nothing is
+ * written at all and `stopped` explains why.
  */
 export async function syncSourceFolder(
   source: SourceFileReader,
@@ -63,8 +69,17 @@ export async function syncSourceFolder(
   repository: MonthlyImportRepository,
 ): Promise<SourceSyncResult> {
   const imports = await repository.list();
-  const files = await source.list();
+  const { files, total } = await source.scan();
   const review: ReviewFile[] = [];
+  // Duplicate detection needs every file; a capped listing could hide a
+  // second workbook for a month, so nothing is written automatically.
+  if (total > files.length)
+    return {
+      checked: files.length,
+      stopped: `โฟลเดอร์ต้นทางมีไฟล์ ${total} ไฟล์ เกินกว่าที่ตรวจได้ครั้งละ ${files.length} ไฟล์ จึงไม่ดึงข้อมูลอัตโนมัติ กรุณาย้ายไฟล์เก่าออก หรือนำเข้าที่หน้านำเข้า`,
+      imported: [],
+      review: [],
+    };
 
   // First pass: find each file's month (when it can be known) and whether it
   // could be saved. Nothing is written until every file has been inspected.
@@ -80,15 +95,11 @@ export async function syncSourceFolder(
       inspected.push({ path: file.path, period: null, outcome: { reason: file.error } });
       continue;
     }
-    const status = sourceFileStatus(file, imports);
-    if (status.kind === "imported") {
-      inspected.push({
-        path: file.path,
-        period: `${status.fiscalYear}-${status.fiscalMonth}`,
-        outcome: null,
-      });
-      continue;
-    }
+    // Every readable file is grouped by the month in its report headings,
+    // including files whose bytes are already imported (a manual import may
+    // have stored them under a different month).
+    const alreadyImported =
+      sourceFileStatus(file, imports).kind === "imported";
     let period: string | null = null;
     try {
       const { name, bytes } = await source.read(file.path);
@@ -97,15 +108,22 @@ export async function syncSourceFolder(
         inspected.push({
           path: file.path,
           period: null,
-          outcome: {
-            reason: "ระบุเดือนจากหัวรายงานไม่ได้ กรุณาเลือกเดือนเองที่หน้านำเข้า",
-          },
+          outcome: alreadyImported
+            ? null
+            : {
+                reason:
+                  "ระบุเดือนจากหัวรายงานไม่ได้ กรุณาเลือกเดือนเองที่หน้านำเข้า",
+              },
         });
         continue;
       }
       const year = Number(detected.year),
         month = Number(detected.month);
       period = `${year}-${month}`;
+      if (alreadyImported) {
+        inspected.push({ path: file.path, period, outcome: null });
+        continue;
+      }
       const draft = await workbooks.parse(bytes, name, year, month);
       const blocking = blockingNotes(draft.warnings);
       inspected.push({
@@ -116,7 +134,11 @@ export async function syncSourceFolder(
           : { draft },
       });
     } catch (error) {
-      inspected.push({ path: file.path, period, outcome: { reason: reasonOf(error) } });
+      inspected.push({
+        path: file.path,
+        period,
+        outcome: alreadyImported ? null : { reason: reasonOf(error) },
+      });
     }
   }
 
@@ -159,5 +181,5 @@ export async function syncSourceFolder(
     }
   }
 
-  return { checked: files.length, imported, review };
+  return { checked: files.length, stopped: null, imported, review };
 }

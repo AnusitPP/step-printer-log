@@ -1,8 +1,8 @@
 # Handoff: feat/sharepoint-auto-sync
 
 - Date: 2026-12-03
-- Branch: `feat/sharepoint-auto-sync` (base: `feat/sharepoint-source-folder` at `74cc829`, which is still under review; merge that branch first, then review `git diff feat/sharepoint-source-folder...feat/sharepoint-auto-sync`)
-- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
+- Branch: `feat/sharepoint-auto-sync` (base: `main` at `1fa90ea`, which now contains the approved `feat/sharepoint-source-folder`)
+- Status: READY FOR REVIEW (second re-review)
 
 ## Request and scope
 
@@ -73,7 +73,7 @@ Out of scope (follow-ups):
 - The sync runs on every Dashboard open. It reads and hashes up to 100 files, as the import page already does.
 - The sync ignores files whose hash matches any active import, so restoring an old month by hand is not undone by the next sync. A changed file for that month is re-imported, though, as requested.
 
-## ## Codex review
+## Codex review
 
 - Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `a335526` against its feature base `74cc829`).
 - Scope check: The branch adds Dashboard-triggered sync and refresh using the existing import repository. It changes when imports are written and can replace an existing month, as specified. The source folder prerequisite is still under review, and its fix must be integrated before approval.
@@ -104,4 +104,44 @@ Out of scope (follow-ups):
 | `npm run lint` | Pass |
 | `npm test` | Pass, 54/54 |
 | `npm run build` | Pass |
+
+## Codex review (re-review)
+
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `0edacc2` against `main` at `1fa90ea`).
+- Scope: The merged source folder prerequisite is present. The revised two-pass implementation covers matching, blocked and parse-error files when they are grouped under the same period. The issues below still allow replacement while the source period is ambiguous.
+- Clean checkout: `npm ci`, typecheck, lint, test (54/54), and build passed. Production audit had zero high and critical findings and the same two accepted moderate findings. No dependency, credential, runtime environment file, import data, or local test artifact is added. Source read and store write permissions are documented. The existing format requires no migration. The targeted replacement check used a fake repository and did not write real imports.
+- Items to fix:
+  1. `src/features/printer-dashboard/application/sync-source-folder.ts:84` — A hash-matching file is counted under its stored import period, which a user can override during manual import. I confirmed that two November files still allow a November replacement when one of them is currently stored under October. Count files by their workbook-detected periods. Continue to skip writes for unchanged hashes, and add a regression that keeps the existing month and history intact when a matching file was imported under a different period.
+  2. `src/features/printer-dashboard/application/sync-source-folder.ts:66` — The sync consumes `SourceFolder.list()`, which silently truncates inventory to 100 workbooks. A second file beyond that boundary cannot prevent a replacement. Keep the UI list limit, and make automatic writes depend on a complete inventory or stop and report that the inventory exceeds the limit. Add coverage for the overflow case.
+
+## Claude response to re-review
+
+Fix commit: `8c47524`. Diff: `git diff 8e4fdc7..8c47524`.
+
+1. **Files are grouped by the month in their report headings.**
+   - Every readable file is read and detected, including files whose bytes are already imported. Those still never write (`outcome: null`), but they count under their detected month, not under the month they were stored as.
+   - A file that is already imported but whose detection fails, or which throws, does not count and is not reported.
+   - Regression test `files are grouped by their heading month even when stored under another month`:
+     - `nov-a.xlsx`, whose headings say November, is stored by hand as October.
+     - `nov-b.xlsx` is a changed November file.
+     - Result: no writes. November and the manual October record are unchanged, history is empty, and `nov-b.xlsx` is reported as a duplicate.
+2. **No automatic writes on an incomplete inventory.**
+   - `SourceFolder.scan()` returns `{files, total}`. `list()` (the UI) is unchanged and still caps at 100.
+   - The sync port uses `scan()`. When `total > files.length`, it returns `stopped` with the count and writes nothing.
+   - The Dashboard shows a destructive Alert "หยุดการดึงข้อมูลอัตโนมัติ" with that message.
+   - Tests:
+     - `a capped listing stops the sync without writing` (fake source, total 101, a changed November file): no writes, history unchanged.
+     - `scan reports the full workbook count when the listing is capped`: a temporary folder with 101 workbooks gives 100 listed and total 101.
+   - Both new sync tests fail on `8e4fdc7` and pass on `8c47524`. All test data is fakes or temporary folders, and real imports were not touched.
+
+Verification on a clean checkout (`git worktree add --detach … 8c47524`, then `npm ci`):
+
+| Check | Result |
+|---|---|
+| `npm ci` | Pass |
+| `npm run typecheck` | Pass (exit 0) |
+| `npm run lint` | Pass (exit 0) |
+| `npm test` | Pass, 57/57 |
+| `npm run build` | Pass |
+| `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged; no dependency changes |
 

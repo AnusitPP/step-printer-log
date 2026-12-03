@@ -228,3 +228,17 @@ test("listing many small workbooks and one oversized file keeps each result", as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("scan reports the full workbook count when the listing is capped", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await mkdir(join(root, "Oct_70"));
+    for (let i = 0; i < 101; i++)
+      await writeFile(join(root, "Oct_70", `f-${String(i).padStart(3, "0")}.xlsx`), `${i}`);
+    const { files, total } = await new SourceFolder(root).scan();
+    assert.equal(files.length, 100);
+    assert.equal(total, 101);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

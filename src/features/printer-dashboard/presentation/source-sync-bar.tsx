@@ -81,7 +81,9 @@ export function SourceSyncBar() {
           <FolderSync size={16} aria-hidden="true" />
           {loading && "กำลังตรวจไฟล์จาก SharePoint…"}
           {result &&
-            (result.imported.length
+            (result.stopped
+              ? "ไม่ได้ดึงข้อมูลอัตโนมัติ"
+              : result.imported.length
               ? `อัปเดตจาก SharePoint ${result.imported.length} เดือน: ${result.imported
                   .map(
                     (file) =>
@@ -112,6 +114,12 @@ export function SourceSyncBar() {
         <Alert variant="destructive">
           <AlertTitle>ดึงข้อมูลจาก SharePoint ไม่สำเร็จ</AlertTitle>
           <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+      )}
+      {result?.stopped && (
+        <Alert variant="destructive">
+          <AlertTitle>หยุดการดึงข้อมูลอัตโนมัติ</AlertTitle>
+          <AlertDescription>{result.stopped}</AlertDescription>
         </Alert>
       )}
       {!!result?.review.length && (

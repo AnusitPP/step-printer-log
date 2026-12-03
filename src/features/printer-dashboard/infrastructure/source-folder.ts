@@ -78,7 +78,15 @@ export class SourceFolder {
   }
 
   async list(): Promise<SourceFile[]> {
-    if (!this.root) return [];
+    return (await this.scan()).files;
+  }
+
+  /**
+   * Lists at most 100 workbooks (see list()) and reports how many eligible
+   * workbooks exist, so callers can tell when the listing is incomplete.
+   */
+  async scan(): Promise<{ files: SourceFile[]; total: number }> {
+    if (!this.root) return { files: [], total: 0 };
     const root = this.root;
     let entries;
     try {
@@ -104,11 +112,12 @@ export class SourceFolder {
       (a, b) =>
         a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name),
     );
-    return mapLimited(
+    const files = await mapLimited(
       found.slice(0, MAX_SOURCE_FILES),
       LIST_CONCURRENCY,
       ({ folder, name }) => this.describe(folder, name),
     );
+    return { files, total: found.length };
   }
 
   /** Never throws: one file vanishing or failing mid-sync must not hide the others. */
