@@ -55,8 +55,12 @@ The user asked for the project check findings to be fixed, and for the Claude/Co
 
 ## Codex review
 
-- Verdict:
-- Scope check:
-- Deployment readiness:
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `a5e0d28`).
+- Scope check: The diff against `main` contains the dependency remediation and review workflow documentation. Application code, UI, theme and feature boundaries are unchanged. The lockfile adds one transitive dependency through the lint toolchain. The diff contains no secrets, `.env` files, `.data/` contents or local test artifacts. `git diff --check main...fix/next-security` passed.
+- Deployment readiness: On a clean detached checkout of `9e97cdf` with Node.js 22.18.0 and npm 11.6.2, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` (40/40) and `npm run build` all passed. The subsequent commit `a5e0d28` updates only reviewer and merge instructions in `AGENTS.md` and this handoff.
+- Production browser smoke test: `npm start` served `/dashboard`, `/summary` and `/printer/import` successfully. A synthetic Excel import preview left the isolated store empty. Confirmation returned HTTP 201 and persisted one record in the isolated store.
+- Production audit: `npm audit --omit=dev` exited 1 with two moderate findings (`uuid` and its dependent `exceljs`) and zero high or critical findings. Accepted for the current deployment scope because the installed ExcelJS code calls only `uuid.v4()`, while [GHSA-w5hq-g745-h8pq](https://github.com/advisories/GHSA-w5hq-g745-h8pq) affects v3/v5/v6 calls with caller-provided buffers. The forced npm fix would downgrade ExcelJS to 3.4.0.
+- Data compatibility: Existing imports require no migration. The application code and persisted format are unchanged. `README.md:84` documents the default store and optional `IQI_MONTHLY_DATA_DIR`.
 - Items to fix:
-  1.
+  1. `README.md:84` — Document the production service account's filesystem permissions. It must be able to read and write the storage directory, create and remove lock and temporary entries, and rename the temporary file into place. If the storage directory is absent, it must be provisioned or the service account must be able to create it.
+  2. `docs/handoffs/fix-next-security.md:46` — Correct the dependency inventory. `package-lock.json:1544` adds `@isaacs/nonrecursive-glob-match` as a transitive dependency of the lint toolchain. Direct dependency entries were limited to version updates.
