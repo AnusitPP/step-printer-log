@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstat, open, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { ImportError } from "../domain/monthly-import";
 import type { SourceFile } from "../domain/source-file";
 import { MAX_FILE_BYTES } from "./parse-monthly-workbook";
@@ -182,11 +182,12 @@ export class SourceFolder {
   }
 
   /**
-   * Reads one workbook. Applies the same eligibility rules as list() — a
-   * relative "<file>.xlsx" or "<subfolder>/<file>.xlsx" path, a real
-   * subfolder, a regular file — without listing or hashing other files.
+   * Resolves a listed workbook path to an absolute path. Applies the same
+   * eligibility rules as list() — a relative "<file>.xlsx" or
+   * "<subfolder>/<file>.xlsx" path, a real subfolder, a regular file —
+   * without listing or hashing other files.
    */
-  async read(path: string) {
+  async resolve(path: string) {
     const missing = new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
     if (!this.root) throw missing;
     const segments = path.split("/");
@@ -201,19 +202,66 @@ export class SourceFolder {
         const folder = await lstat(join(this.root, segments[0]));
         if (!folder.isDirectory() || folder.isSymbolicLink()) throw missing;
       }
-      const file = await lstat(join(this.root, ...segments));
+      const absolute = join(this.root, ...segments);
+      const file = await lstat(absolute);
       if (!file.isFile()) throw missing;
-      if (file.size > this.maxBytes)
-        throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
-      const bytes = await readCapped(join(this.root, ...segments), this.maxBytes);
+      return { name: segments[segments.length - 1], absolute, size: file.size };
+    } catch {
+      throw missing;
+    }
+  }
+
+  /**
+   * Canonical absolute path of a listed workbook, for handing to another
+   * program. On top of resolve(), the real path (links, junctions and other
+   * reparse points resolved) must lie inside the real source root and name
+   * exactly the validated "<file>" or "<subfolder>/<file>" entry; anything
+   * that resolves elsewhere is treated as missing.
+   */
+  async openTarget(path: string) {
+    const { absolute } = await this.resolve(path);
+    const missing = new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
+    try {
+      const [root, target] = await Promise.all([
+        realpath(this.root!),
+        realpath(absolute),
+      ]);
+      const inside = relative(root, target);
+      const same =
+        process.platform === "win32"
+          ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+          : (a: string, b: string) => a === b;
+      if (
+        !inside ||
+        isAbsolute(inside) ||
+        inside.split(sep)[0] === ".." ||
+        !same(inside.split(sep).join("/"), path)
+      )
+        throw missing;
+      if (!(await lstat(target)).isFile()) throw missing;
+      return target;
+    } catch {
+      throw missing;
+    }
+  }
+
+  /**
+   * Reads one workbook (see resolve) with the size cap enforced while reading,
+   * and returns the SHA-256 of exactly the bytes read.
+   */
+  async read(path: string) {
+    const { name, absolute, size } = await this.resolve(path);
+    if (size > this.maxBytes) throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
+    try {
+      const bytes = await readCapped(absolute, this.maxBytes);
       return {
-        name: segments[segments.length - 1],
+        name,
         bytes,
         sha256: createHash("sha256").update(bytes).digest("hex"),
       };
     } catch (error) {
       if (error instanceof ImportError) throw error;
-      throw missing;
+      throw new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
     }
   }
 }

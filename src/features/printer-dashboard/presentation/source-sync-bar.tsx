@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FolderSync, RefreshCw } from "lucide-react";
+import { Eye, ExternalLink, FolderSync, RefreshCw } from "lucide-react";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import {
   Alert,
@@ -11,6 +11,7 @@ import {
 } from "@/shared/components/ui/alert";
 import { periodLabel } from "../domain/source-file";
 import type { SourceSyncResult } from "../application/sync-source-folder";
+import { SourceFilePreview, useOpenInExcel } from "./source-file-preview";
 
 type State =
   | { kind: "idle" | "loading" }
@@ -27,6 +28,11 @@ const timeFormat = new Intl.DateTimeFormat("th-TH", { timeStyle: "short" });
 /** Pulls new or changed workbooks from the SharePoint folder on open and on demand. */
 export function SourceSyncBar() {
   const router = useRouter();
+  const excel = useOpenInExcel();
+  const [previewing, setPreviewing] = useState<{
+    path: string;
+    name: string;
+  } | null>(null);
   const [state, setState] = useState<State>(() =>
     lastSync && Date.now() - lastSync.at < REUSE_MS
       ? { kind: "done", ...lastSync }
@@ -122,11 +128,36 @@ export function SourceSyncBar() {
           <AlertDescription className="flex flex-col gap-2">
             <ul className="flex flex-col gap-1">
               {result.review.map((file) => (
-                <li key={file.path}>
-                  <span className="font-medium text-foreground">
-                    {file.path}
-                  </span>{" "}
-                  — {file.reason}
+                <li key={file.path} className="flex flex-col gap-1">
+                  <span>
+                    <span className="font-medium text-foreground">
+                      {file.path}
+                    </span>{" "}
+                    — {file.reason}
+                  </span>
+                  <span className="flex flex-wrap gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setPreviewing({
+                          path: file.path,
+                          name: file.path.split("/").pop() ?? file.path,
+                        })
+                      }
+                    >
+                      <Eye size={16} data-icon="inline-start" />
+                      ดูตัวอย่าง
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void excel.open(file.path)}
+                    >
+                      <ExternalLink size={16} data-icon="inline-start" />
+                      เปิดใน Excel
+                    </Button>
+                  </span>
                 </li>
               ))}
             </ul>
@@ -139,6 +170,16 @@ export function SourceSyncBar() {
           </AlertDescription>
         </Alert>
       )}
+      {excel.error && (
+        <Alert variant="destructive">
+          <AlertTitle>เปิดไฟล์ไม่สำเร็จ</AlertTitle>
+          <AlertDescription>{excel.error}</AlertDescription>
+        </Alert>
+      )}
+      <SourceFilePreview
+        file={previewing}
+        onClose={() => setPreviewing(null)}
+      />
     </div>
   );
 }
