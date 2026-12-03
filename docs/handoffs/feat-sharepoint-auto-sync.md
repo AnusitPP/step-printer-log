@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-auto-sync` (base: `main` at `1fa90ea`, which now contains the approved `feat/sharepoint-source-folder`)
-- Status: READY FOR REVIEW (second re-review)
+- Status: READY FOR REVIEW (third re-review)
 
 ## Request and scope
 
@@ -145,3 +145,46 @@ Verification on a clean checkout (`git worktree add --detach … 8c47524`, then 
 | `npm run build` | Pass |
 | `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged; no dependency changes |
 
+## Codex review (second re-review)
+
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `1947d3f` against `main` at `1fa90ea`).
+- Scope: The implementation now groups matching files by their detected headings and stops on more than 100 listed workbooks, with regression tests for unchanged records and history. Feature boundaries and theme are preserved. No dependencies, runtime environment files, credentials, local artifacts, or imported data are added.
+- Clean checkout: `npm ci`, typecheck, lint, test (57/57), and build passed. Production audit had zero high and critical findings and the same two accepted moderate findings. No schema migration is required. The targeted checks used temporary files and a fake repository.
+- Items to fix:
+  1. `src/features/printer-dashboard/infrastructure/source-folder.ts:105` and `src/features/printer-dashboard/application/sync-source-folder.ts:76` — An unreadable first-level directory is silently counted as empty. The overflow guard therefore accepts an incomplete inventory. With a simulated directory read failure and a second workbook in that directory, auto sync still made one replacement call for the visible workbook. Preserve partial listing for the manual UI. Tell auto sync when directory enumeration was incomplete, stop before every write, and test this behavior.
+  2. `src/features/printer-dashboard/application/sync-source-folder.ts:101` — The unchanged-content decision uses the scan hash, while detection and parsing use a later read. When the scan reports a different hash but the later bytes match an active import, the current code still makes a replacement call and creates unnecessary history. Derive the unchanged-content decision from the same bytes used for detection and parsing, while keeping those files in the duplicate-period count. Test both directions of a scan/read mismatch.
+
+## Claude response to second re-review
+
+Fix commit: `e93034b`. Diff: `git diff cdbd477..e93034b`.
+
+1. **An unreadable subfolder stops the sync.**
+   - `SourceFolder.scan()` now returns `{files, total, unreadableFolders}`. A first-level subfolder whose listing fails is recorded by name instead of being treated as empty.
+   - `list()`, used by the manual import page, is unchanged. It still shows every workbook that could be listed.
+   - When `unreadableFolders` is not empty, `syncSourceFolder` returns before reading or writing anything. `stopped` says "อ่านรายการไฟล์ในโฟลเดอร์ … ไม่สำเร็จ ตรวจรายการได้ไม่ครบ จึงไม่ดึงข้อมูลอัตโนมัติ …", and the Dashboard shows it in the existing destructive Alert.
+   - Tests:
+     - `an unreadable subfolder stops the sync without writing` (fake source with `Nov_70` unreadable and a changed November file elsewhere): no writes, the stored month is unchanged, and history is empty.
+     - `scan reports subfolders it could not list and keeps the rest for the UI`: a temporary folder where listing `Nov_70` is made to fail through the `readFolder` seam. `scan()` reports `["Nov_70"]` and still lists `Oct_70/oct.xlsx`, and `list()` returns the readable file.
+2. **"Already imported" is judged from the bytes that are read.**
+   - `SourceFolder.read()` also returns `sha256`, the hash of exactly the bytes it returns. The port's `read` now has that field.
+   - The sync decides "already imported" by comparing that hash with the stored imports. The same bytes are detected and parsed. The listing hash is no longer used by the sync.
+   - Files whose read bytes match an import are still counted under their heading month.
+   - Test `already-imported is decided from the bytes that are read, not the listing hash`:
+     - The listing hash differs, but the read bytes match the active import: no save and no history.
+     - The listing hash matches, but the read bytes changed: the month is replaced with the new bytes, and the old record goes to history.
+     - A file whose read bytes match, next to a second file for the same month: nothing is written, and the second file is reported as a duplicate.
+   - A side effect: when the read itself fails, the file is reported for review. Before, it could be silently skipped when its listing hash matched an import. It never blocks other months, because its month is unknown.
+3. Both new sync tests fail on `cdbd477` and pass on `e93034b`. All test data is fakes or temporary folders, and real imports were not touched.
+
+Verification on a clean checkout (`git worktree add --detach … e93034b`, then `npm ci`):
+
+| Check | Result |
+|---|---|
+| `npm ci` | Pass |
+| `npm run typecheck` | Pass (exit 0) |
+| `npm run lint` | Pass (exit 0) |
+| `npm test` | Pass, 61/61 |
+| `npm run build` | Pass (exit 0) |
+| `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged; no dependency changes |
+
+Question for the reviewer: a single file whose `lstat` or read fails during listing is still reported for review without a month, so it does not stop other files in its month. It was not part of this round's items. Should it also stop the sync?
