@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-auto-sync` (base: `main` at `1fa90ea`, which now contains the approved `feat/sharepoint-source-folder`)
-- Status: READY FOR REVIEW (third re-review)
+- Status: MERGED
 
 ## Request and scope
 
@@ -188,3 +188,12 @@ Verification on a clean checkout (`git worktree add --detach … e93034b`, then 
 | `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged; no dependency changes |
 
 Question for the reviewer: a single file whose `lstat` or read fails during listing is still reported for review without a month, so it does not stop other files in its month. It was not part of this round's items. Should it also stop the sync?
+
+## Codex review (third re-review)
+
+- Verdict: **APPROVE** (2026-12-03, reviewed `219560b`).
+- Scope: A failed subfolder enumeration stops automatic processing and writes, while the manual list retains visible entries. A capped inventory also stops writes. The unchanged-file check, detection, and parsing use the same byte sample. Matching files still participate in duplicate-month detection. No dependency manifests, runtime environment files, secrets, local artifacts, or import data are added.
+- Clean checkout: `npm ci`, typecheck, lint, test (61/61), and build passed. Production audit found zero high and critical findings and the same two accepted moderate findings (`uuid` via ExcelJS, which uses UUID v4).
+- Single unreadable workbook: Keep it as a manual-review item under the current scope. It is never written. A workbook whose period cannot be read cannot establish a duplicate for a known month. Other eligible, known-period files can continue. A failed directory enumeration leaves the file inventory incomplete and stops the whole sync.
+- Deployment: Source read and store write permissions are documented. A unique eligible changed workbook may replace an active month automatically while retaining the previous record in history. No schema migration is required. Review used an isolated checkout and did not run a sync against live data.
+- Items to fix: None.
