@@ -4,6 +4,7 @@ import { DashboardView } from "@/features/dashboard/presentation/components/dash
 import { EmptyState } from "@/shared/components/dashboard-parts";
 import { notFound } from "next/navigation";
 import { monthlyImportRepository } from "@/config/monthly-repository";
+import { sourceFolder } from "@/config/source-folder";
 import { getMonthlyDashboard } from "@/features/printer-dashboard/application/get-monthly-dashboard";
 import {
   getDashboardSelection,
@@ -56,6 +57,7 @@ export default async function DashboardPage({
         key={`${year}-${from}-${to}-${mode}-${months?.join(",")}`}
         model={model}
         initialMode={mode}
+        sourceSync={sourceFolder.configured}
       />
     );
   }

@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  blockingNotes,
   folderPeriod,
   planSourceAdd,
   sourceFileStatus,
@@ -177,6 +178,25 @@ test("request bodies are rejected once they exceed the byte limit", async () => 
   assert.ok(pulls < 10, `stopped after ${pulls} chunks`);
 });
 
+test("only usage-sheet period and missing-usage notes block an automatic import", () => {
+  const blocking = [
+    "RICOH: ช่วงวันที่ From [2026-08-01] To [2026-08-31] ต่างจากเดือนที่เลือก กรุณายืนยันช่วงข้อมูล",
+    "RICOH: ยังไม่มีข้อมูลปริมาณพิมพ์ ไม่แทนด้วยศูนย์",
+    "EPSON: ยังไม่มีข้อมูลปริมาณพิมพ์ ไม่แทนด้วยศูนย์",
+  ];
+  const informational = [
+    "งบ Ricoh: หัวตารางระบุ ตุลาคม 2569 ต่างจากช่วงที่เลือก กรุณายืนยันช่วงข้อมูล",
+    "ไม่พบชีตงบ RICOH",
+    "EPSON: 1 รายการค่าใช้จ่ายว่างหรือเป็นขีด เก็บเป็นยังไม่มีข้อมูล",
+    "RICOH เป็นข้อมูลรายผู้ใช้ ยังไม่จับคู่เป็นทีม และไม่นำชื่อบุคคลมาแสดงเป็นชื่อทีม",
+    "RICOH แถว 7 (A): Total 10 ไม่ตรงกับ Print 4 + Copy 5 · ใช้ยอด Total ตามไฟล์ 10 แผ่น โดยไม่แก้ต้นฉบับ",
+    "EPSON: ยอดจัดสรรใบแจ้งหนี้ต่างจากรายการค่าส่วนเกินที่ปัดเศษแล้ว 0.01 บาท คงยอดทั้งสองตามต้นฉบับ",
+    "ค่าใช้จ่ายตามชีตงบแยกจากต้นทุนคำนวณจำนวนแผ่น และคงชื่อทีมตามต้นฉบับ ไม่รวมชื่อที่ต่างกันอัตโนมัติ",
+  ];
+  assert.deepEqual(blockingNotes([...informational, ...blocking]), blocking);
+  assert.deepEqual(blockingNotes(informational), []);
+});
+
 test("listing many small workbooks and one oversized file keeps each result", async () => {
   const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
   try {
@@ -204,6 +224,57 @@ test("listing many small workbooks and one oversized file keeps each result", as
     // A file that fits only across several chunks is read completely.
     await writeFile(join(root, "Oct_70", "multi.xlsx"), Buffer.alloc(90_000, 2));
     assert.equal((await folder.read("Oct_70/multi.xlsx")).bytes.length, 90_000);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("scan reports the full workbook count when the listing is capped", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await mkdir(join(root, "Oct_70"));
+    for (let i = 0; i < 101; i++)
+      await writeFile(join(root, "Oct_70", `f-${String(i).padStart(3, "0")}.xlsx`), `${i}`);
+    const { files, total } = await new SourceFolder(root).scan();
+    assert.equal(files.length, 100);
+    assert.equal(total, 101);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("scan reports subfolders it could not list and keeps the rest for the UI", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await mkdir(join(root, "Oct_70"));
+    await mkdir(join(root, "Nov_70"));
+    await writeFile(join(root, "Oct_70", "oct.xlsx"), "oct");
+    await writeFile(join(root, "Nov_70", "nov.xlsx"), "nov");
+    class FailingFolder extends SourceFolder {
+      protected override readFolder(path: string) {
+        if (path.endsWith("Nov_70")) return Promise.reject(new Error("EACCES"));
+        return super.readFolder(path);
+      }
+    }
+    const folder = new FailingFolder(root);
+    const { files, total, unreadableFolders } = await folder.scan();
+    assert.deepEqual(files.map((file) => file.path), ["Oct_70/oct.xlsx"]);
+    assert.equal(total, 1);
+    assert.deepEqual(unreadableFolders, ["Nov_70"]);
+    // The manual import page still lists what could be read.
+    assert.deepEqual((await folder.list()).map((file) => file.path), ["Oct_70/oct.xlsx"]);
+    assert.deepEqual((await new SourceFolder(root).scan()).unreadableFolders, []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("read returns the hash of the bytes it read", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await writeFile(join(root, "a.xlsx"), "abc");
+    const { bytes, sha256 } = await new SourceFolder(root).read("a.xlsx");
+    assert.equal(sha256, createHash("sha256").update(bytes).digest("hex"));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

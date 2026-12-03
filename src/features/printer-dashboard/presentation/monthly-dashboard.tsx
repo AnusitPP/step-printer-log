@@ -6,6 +6,7 @@ import { PeriodCalendarFilter } from "./period-calendar-filter";
 
 import { Upload } from "lucide-react";
 import { MonthlySummaryCards } from "./monthly-summary-cards";
+import { SourceSyncBar } from "./source-sync-bar";
 import type { getMonthlyDashboard } from "../application/get-monthly-dashboard";
 import { buttonVariants } from "@/shared/components/ui/button";
 
@@ -25,9 +26,12 @@ type Model = Awaited<ReturnType<typeof getMonthlyDashboard>>;
 export function MonthlyDashboard({
   model,
   initialMode,
+  sourceSync = false,
 }: {
   model: Model;
   initialMode: "year" | "range" | "compare";
+  /** Pull new workbooks from IQI_SOURCE_DIR on open and via a refresh button. */
+  sourceSync?: boolean;
 }) {
   return (
     <div className="dashboard-content">
@@ -62,6 +66,12 @@ export function MonthlyDashboard({
             </Link>
           </div>
         </header>
+
+        {sourceSync && (
+          <div className="pb-6">
+            <SourceSyncBar />
+          </div>
+        )}
 
         <MonthlySummaryCards model={model} />
       </div>
