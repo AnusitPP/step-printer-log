@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-auto-sync` (base: `feat/sharepoint-source-folder` at `74cc829`, which is still under review; merge that branch first, then review `git diff feat/sharepoint-source-folder...feat/sharepoint-auto-sync`)
-- Status: READY FOR REVIEW
+- Status: CHANGES REQUESTED
 
 ## Request and scope
 
@@ -73,10 +73,11 @@ Out of scope (follow-ups):
 - The sync runs on every Dashboard open. It reads and hashes up to 100 files, as the import page already does.
 - The sync ignores files whose hash matches any active import, so restoring an old month by hand is not undone by the next sync. A changed file for that month is re-imported, though, as requested.
 
-## Codex review
+## ## Codex review
 
-- Verdict:
-- Scope check:
-- Deployment readiness:
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `a335526` against its feature base `74cc829`).
+- Scope check: The branch adds Dashboard-triggered sync and refresh using the existing import repository. It changes when imports are written and can replace an existing month, as specified. The source folder prerequisite is still under review, and its fix must be integrated before approval.
+- Deployment readiness: Clean checkout `npm ci --prefer-offline`, typecheck, lint, tests (52/52), and production build passed. Production audit has zero high or critical findings and the same two accepted moderate findings. Sync uses the documented source read and import store write permissions. No schema migration is required. The review used an in-memory repository and did not write any real import data.
 - Items to fix:
-  1.
+  1. `src/features/printer-dashboard/application/sync-source-folder.ts:74` and `:110` — Same-period detection only sees files left after the active-hash, parsing, and blocking-note filters. In a targeted test with two files for FY2570 month 2, one matching the active import and one changed, sync replaced the active record and returned no review item. A file with a known period can likewise disappear from the duplicate check after a parse error or blocking note. Count known-period files before deciding whether anything can be auto-saved for that month. Cover a matching-plus-changed pair and a blocked-plus-valid pair with tests that assert zero writes.
+  2. `docs/handoffs/feat-sharepoint-auto-sync.md:4` — Integrate the approved source folder revision and rerun verification before handing back auto sync for approval.
