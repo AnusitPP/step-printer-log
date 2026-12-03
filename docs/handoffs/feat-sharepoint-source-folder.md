@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-source-folder` (base: `main` at `f26bb0b`)
-- Status: READY FOR REVIEW (second re-review)
+- Status: MERGED
 
 ## Request and scope
 
@@ -134,3 +134,11 @@ Dependencies, environment variables and data impact are unchanged from the origi
 | `npm test` | Pass, 49/49 |
 | `npm run build` | Pass |
 
+## Codex review (second re-review)
+
+- Verdict: **APPROVE** (2026-12-03, reviewed `cc46fde`).
+- Scope: The listing now runs at most four reads at a time. Chunked reads retain the 5 MiB ceiling and per-file errors. README describes direct scoped lookup and the 100-file display limit. `Buffer.concat` can hold a second copy of a file briefly, but the allocation remains bounded by four files and their actual sizes. The review entry removes the trailing blank line from the submitted handoff.
+- Clean checkout: `npm ci`, typecheck, lint, test (49/49), and production build passed. The test covers 30 small workbooks, one oversized workbook, and a read spanning multiple chunks.
+- Audit: Zero high and critical findings. Two moderate `uuid` / `exceljs` findings remain accepted because ExcelJS uses UUID v4.
+- Deployment: The example environment template contains no credentials. No runtime environment, local artifacts, or imported data are committed. Source and store permissions are documented. Existing monthly imports require no migration and the source folder does not write to them.
+- Items to fix: None.
