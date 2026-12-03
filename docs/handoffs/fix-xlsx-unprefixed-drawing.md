@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `fix/xlsx-unprefixed-drawing` (base: `main` at `f26bb0b`)
-- Status: READY FOR REVIEW
+- Status: MERGED
 
 ## Request and scope
 
@@ -53,10 +53,11 @@ Root cause: sheet 2 of that workbook embeds a picture whose DrawingML part uses 
 - The worksheet regex removes `<drawing …/>` and `<prefix:drawing …>…</prefix:drawing>` only. `legacyDrawing`, `legacyDrawingHF` and `drawingHF` do not match. Please confirm.
 - Please run an end-to-end preview of the real November file through `/printer/import` if you have access to it (SharePoint `17_IQI/…/Log Printer 70/Nov_70`). Do not confirm the import; the user will do that.
 
-## Codex review
+## ## Codex review
 
-- Verdict:
-- Scope check:
-- Deployment readiness:
-- Items to fix:
-  1.
+- Verdict: **APPROVE** (2026-12-03, reviewed `d23187c`).
+- Scope check: The change is limited to DrawingML preprocessing and its regression test. `jszip` was already resolved at the same version. The drawing reference pattern leaves the named legacy drawing elements intact. No secrets, environment files, import data, or machine-local test files are included.
+- Deployment readiness: On a clean checkout, `npm ci`, typecheck, lint, tests (41/41), and build passed. The November workbook in Downloads reached preview for FY2570 month 2 through the production browser flow. No import was confirmed and the isolated store stayed empty.
+- Production audit: Zero high or critical findings. The two moderate `uuid` / `exceljs` findings remain accepted because the installed ExcelJS uses UUID v4, outside [the advisory's affected API methods](https://github.com/advisories/GHSA-w5hq-g745-h8pq).
+- Storage: The README documents storage paths and write permissions. No new environment variables or migration. The regression test confirms that the source hash still comes from the original uploaded bytes.
+- Items to fix: None.
