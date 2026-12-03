@@ -1,0 +1,68 @@
+# Handoff: feat/sharepoint-source-folder
+
+- Date: 2026-12-03
+- Branch: `feat/sharepoint-source-folder` (base: `main` at `f26bb0b`)
+- Status: READY FOR REVIEW
+
+## Request and scope
+
+The user asked how to connect the dashboard to the SharePoint folder `17_IQI/…/APP/Log Printer 70`, so that monthly workbooks no longer need manual uploads. The user chose the OneDrive-sync approach. They synced the folder to `C:\Users\Acer\OneDrive - Chiang Mai University\17_IQI\17_IQI - Documents\General\03_Infomation Technology\3.9 Other\01 ส่งมอบงาน\APP\Log Printer 70`, which contains subfolders `Oct_70` … `Sep_70`.
+
+- In scope:
+  - New optional env var `IQI_SOURCE_DIR`. When it is set, `/printer/import` shows a card that lists `.xlsx` files in that folder and one level of subfolders, with a per-file status.
+  - "เพิ่มเข้าคิว" and "เพิ่มไฟล์ที่ยังไม่นำเข้า" load the bytes through a new local-only endpoint and hand them to the existing queue. Preview, acknowledgement, replacement and confirmation are unchanged. Nothing is imported automatically.
+  - `.env.example`, a README section and tests.
+- Out of scope (follow-ups):
+  - Microsoft Graph / Entra ID integration, server deployment and scheduled polling.
+  - The November workbook still cannot be parsed on this branch. That needs `fix/xlsx-unprefixed-drawing`, which is reviewed separately and touches no file in this branch except `README.md`, in a different section.
+  - `chore/theme-doc` is a separate branch.
+
+## Changes
+
+| File | Change |
+|---|---|
+| `src/features/printer-dashboard/domain/source-file.ts` | `SourceFile` type. `folderPeriod("Oct_70")` returns FY2570 month 1. `sourceFileStatus()` returns `imported` when the SHA-256 matches an active import, `changed` when the folder's month is already imported with different bytes, `new` when that month has no import, and `unknown` otherwise. `periodLabel()`. This is pure domain code. |
+| `src/features/printer-dashboard/infrastructure/source-folder.ts` | `SourceFolder.list()` reads the root and one subfolder level, keeps `.xlsx` only, skips `~$` lock files, caps the list at 100, and reports size, mtime and SHA-256 (or an error when a file is over 5 MB or unreadable). `read(path)` serves only paths present in a fresh `list()`, which acts as a whitelist. |
+| `src/config/source-folder.ts` | Builds `SourceFolder` from `IQI_SOURCE_DIR` (`null` when unset). |
+| `src/app/api/printer/source/route.ts` | `POST {path}` with `assertLocalImportRequest`, a 4 KB body limit and no-store. It returns the workbook bytes and puts the file name in `x-source-name`. `GET` returns 405. |
+| `src/app/printer/import/page.tsx` | Loads the listing and status on the server and passes `source` to the workspace (`null` when not configured). |
+| `src/features/printer-dashboard/presentation/source-folder-card.tsx` | New card built only from existing shadcn primitives (Card, Table, Badge, Button, Alert) and semantic tokens. |
+| `src/features/printer-dashboard/presentation/import-workspace.tsx` | Optional `source` prop. Renders the card above the queue and wires it to the existing `addFiles`. |
+| `tests/source-folder.test.ts` | 4 tests: folder-to-period mapping, status precedence, listing filters and read whitelist (traversal, absolute, backslash, too-deep and non-xlsx paths are rejected), and unconfigured or missing folders. |
+| `README.md`, `.env.example` | Setup and behaviour documentation. `.env.example` is allowed by `.gitignore`. |
+
+The machine-local `.env.local` (gitignored) and `.claude/launch.json` were created for testing and are not committed.
+
+## Verification (Claude)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npm run lint` | Pass, including the architecture import rules |
+| `npm test` | Pass, 44/44 (40 + 4 new) |
+| `npm run build` | Pass. `/api/printer/source` is dynamic. |
+| `npm audit --omit=dev` | Unchanged: 2 moderate (`uuid` via `exceljs`). No dependency changes. |
+| Browser, production build on `127.0.0.1:3105` with the real synced folder | The card lists `Nov_70/november_epson-ricoh_70.xlsx` as **ยังไม่นำเข้า · พฤศจิกายน ปีงบ 2570**. It lists `Oct_70/october_epson-ricoh_70.xlsx` as **ไฟล์ต่างจากที่นำเข้าไว้ · ตุลาคม ปีงบ 2570**, because the stored October import came from a differently named file with different bytes. **เพิ่มเข้าคิว** on October queued it, the period was detected from the headings as ตุลาคม 2570, and preview reached **ตรวจสอบแล้ว · รอยืนยัน**. Confirm was **not** pressed. `.data` still had 6 imports and 4 history entries afterwards. |
+| API probes | A valid path returned 200 (52,425 bytes). A foreign Origin returned 403. `../../…/Windows/win.ini` and `C:/Windows/win.ini` returned 404. Invalid JSON returned 400. GET returned 405. |
+
+## Deployment notes
+
+- New or changed dependencies: none.
+- Environment variables: `IQI_SOURCE_DIR` (optional). When it is unset, the page behaves exactly as before.
+- Filesystem permissions: the server account needs read access to `IQI_SOURCE_DIR`. OneDrive must be running and signed in on that machine. Listing reads every file to hash it, which downloads OneDrive "online-only" files. Recommend "Always keep on this device".
+- Data / storage impact (`.data/`, imported months): none. Nothing is written by this feature. Existing imports are unchanged.
+- Rollback plan: revert the commit or unset `IQI_SOURCE_DIR`.
+
+## Risks and questions for the reviewer
+
+- The page hashes up to 100 files of up to 5 MB on each render of `/printer/import`. This is acceptable for the expected 12 files per year, but please confirm.
+- The status relies on the `<Mon>_<YY>` folder convention. The import period still comes from the workbook headings, so a mislabelled folder affects only the badge.
+- `x-source-name` is URI-encoded. The client currently uses the listed `name` instead of the header. The header is kept for API consumers.
+
+## Codex review
+
+- Verdict:
+- Scope check:
+- Deployment readiness:
+- Items to fix:
+  1.

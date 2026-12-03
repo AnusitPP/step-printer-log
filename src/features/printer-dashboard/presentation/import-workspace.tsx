@@ -24,6 +24,7 @@ import { cn } from "@/shared/lib/utils";
 import { fiscalMonths } from "../domain/monthly-import";
 import { ImportFileCard } from "./import-file-card";
 import { ImportedMonthsGrid } from "./imported-months-grid";
+import { SourceFolderCard, type SourceFileView } from "./source-folder-card";
 import {
   MAX_QUEUED_FILES,
   detectFilenamePeriod,
@@ -37,9 +38,15 @@ import {
 export function ImportWorkspace({
   imports,
   currentYear,
+  source = null,
 }: {
   imports: ImportHistory[];
   currentYear: number;
+  source?: {
+    folderName: string;
+    files: SourceFileView[];
+    error: string;
+  } | null;
 }) {
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -395,6 +402,15 @@ export function ImportWorkspace({
           event.target.value = "";
         }}
       />
+      {source && (
+        <SourceFolderCard
+          folderName={source.folderName}
+          files={source.files}
+          error={source.error}
+          busy={busy}
+          onFiles={addFiles}
+        />
+      )}
       {!!items.length && (
         <Card>
           <CardHeader>

@@ -93,6 +93,17 @@ Reading the dashboard needs only read access to `monthly-imports.json`. Read-onl
 
 This is the agreed local-machine MVP: writes require a same-origin localhost/127.0.0.1 request. There is no user/role authentication, public deployment, Google Sheets integration or automatic monthly polling. Those require a separate deployment/authentication design. See [monthly implementation](docs/monthly-import-implementation.md) and [source review](docs/monthly-excel-source-review.md).
 
+### SharePoint source folder (OneDrive sync)
+
+The import page can list workbooks from a local folder instead of requiring manual uploads. The intended source is the SharePoint library `17_IQI/…/APP/Log Printer 70`, synced to the server machine by OneDrive ("Add shortcut to My files", then "Always keep on this device"). The web app never calls SharePoint or Microsoft Graph and stores no Microsoft credentials.
+
+1. Copy `.env.example` to `.env.local` and set `IQI_SOURCE_DIR` to the synced folder path. Restart the server after changing it.
+2. `/printer/import` shows a **ไฟล์จากโฟลเดอร์ SharePoint** card. It lists `.xlsx` files in the folder and one level of subfolders, and skips Office lock files (`~$…`). It lists at most 100 files.
+3. Each file shows a status. **นำเข้าแล้ว** means identical bytes (SHA-256) are already imported. **ไฟล์ต่างจากที่นำเข้าไว้** means the folder's month already has an import from different bytes. **ยังไม่นำเข้า** means that month has no import yet. The month comes from the folder name `<Mon>_<YY>`, for example `Oct_70` is FY2570 month 1. The month is used only for this status. The import itself still detects the period from the workbook's report headings.
+4. **เพิ่มเข้าคิว** or **เพิ่มไฟล์ที่ยังไม่นำเข้า** puts the files into the normal queue. Preview, acknowledgement, replacement and confirmation are unchanged. Nothing is imported automatically.
+
+The server account needs read access to `IQI_SOURCE_DIR`. Listing the folder reads and hashes every listed file. For OneDrive "online-only" files, this triggers a download. Reads go through `POST /api/printer/source`, which has the same local-origin guard as imports. That endpoint serves only paths that appear in the current listing, so other paths on the machine are never read. If `IQI_SOURCE_DIR` is unset, the card is hidden and the page behaves as before.
+
 ### Multiple-file import
 
 After adding files, the server reads report-heading cells in the first 15 rows of every sheet and preselects each file's period from explicit Thai month/Buddhist calendar-year headings. October–December advance the fiscal year (October 2569 → FY2570). The interface shows sheet/title evidence and warns if the filename differs. Conflicting or missing headings leave the period blank for manual review; files are not split across periods automatically. Filenames alone never select the period. Manual overrides clear previews and acknowledgments. Detection uses the same file/archive limits and local-origin guard as preview, writes nothing, and never reassigns existing imports.
