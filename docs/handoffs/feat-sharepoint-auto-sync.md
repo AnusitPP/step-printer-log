@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-auto-sync` (base: `feat/sharepoint-source-folder` at `74cc829`, which is still under review; merge that branch first, then review `git diff feat/sharepoint-source-folder...feat/sharepoint-auto-sync`)
-- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
+- Status: CHANGES REQUESTED
 
 ## Request and scope
 
@@ -73,7 +73,7 @@ Out of scope (follow-ups):
 - The sync runs on every Dashboard open. It reads and hashes up to 100 files, as the import page already does.
 - The sync ignores files whose hash matches any active import, so restoring an old month by hand is not undone by the next sync. A changed file for that month is re-imported, though, as requested.
 
-## ## Codex review
+## Codex review
 
 - Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `a335526` against its feature base `74cc829`).
 - Scope check: The branch adds Dashboard-triggered sync and refresh using the existing import repository. It changes when imports are written and can replace an existing month, as specified. The source folder prerequisite is still under review, and its fix must be integrated before approval.
@@ -105,3 +105,11 @@ Out of scope (follow-ups):
 | `npm test` | Pass, 54/54 |
 | `npm run build` | Pass |
 
+## Codex review (re-review)
+
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `0edacc2` against `main` at `1fa90ea`).
+- Scope: The merged source folder prerequisite is present. The revised two-pass implementation covers matching, blocked and parse-error files when they are grouped under the same period. The issues below still allow replacement while the source period is ambiguous.
+- Clean checkout: `npm ci`, typecheck, lint, test (54/54), and build passed. Production audit had zero high and critical findings and the same two accepted moderate findings. No dependency, credential, runtime environment file, import data, or local test artifact is added. Source read and store write permissions are documented. The existing format requires no migration. The targeted replacement check used a fake repository and did not write real imports.
+- Items to fix:
+  1. `src/features/printer-dashboard/application/sync-source-folder.ts:84` — A hash-matching file is counted under its stored import period, which a user can override during manual import. I confirmed that two November files still allow a November replacement when one of them is currently stored under October. Count files by their workbook-detected periods. Continue to skip writes for unchanged hashes, and add a regression that keeps the existing month and history intact when a matching file was imported under a different period.
+  2. `src/features/printer-dashboard/application/sync-source-folder.ts:66` — The sync consumes `SourceFolder.list()`, which silently truncates inventory to 100 workbooks. A second file beyond that boundary cannot prevent a replacement. Keep the UI list limit, and make automatic writes depend on a complete inventory or stop and report that the inventory exceeds the limit. Add coverage for the overflow case.
