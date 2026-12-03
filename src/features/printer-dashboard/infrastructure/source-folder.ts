@@ -133,11 +133,12 @@ export class SourceFolder {
   }
 
   /**
-   * Reads one workbook. Applies the same eligibility rules as list() — a
-   * relative "<file>.xlsx" or "<subfolder>/<file>.xlsx" path, a real
-   * subfolder, a regular file — without listing or hashing other files.
+   * Resolves a listed workbook path to an absolute path. Applies the same
+   * eligibility rules as list() — a relative "<file>.xlsx" or
+   * "<subfolder>/<file>.xlsx" path, a real subfolder, a regular file —
+   * without listing or hashing other files.
    */
-  async read(path: string) {
+  async resolve(path: string) {
     const missing = new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
     if (!this.root) throw missing;
     const segments = path.split("/");
@@ -152,17 +153,24 @@ export class SourceFolder {
         const folder = await lstat(join(this.root, segments[0]));
         if (!folder.isDirectory() || folder.isSymbolicLink()) throw missing;
       }
-      const file = await lstat(join(this.root, ...segments));
+      const absolute = join(this.root, ...segments);
+      const file = await lstat(absolute);
       if (!file.isFile()) throw missing;
-      if (file.size > this.maxBytes)
-        throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
-      return {
-        name: segments[segments.length - 1],
-        bytes: await readCapped(join(this.root, ...segments), this.maxBytes),
-      };
+      return { name: segments[segments.length - 1], absolute, size: file.size };
+    } catch {
+      throw missing;
+    }
+  }
+
+  /** Reads one workbook (see resolve) with the size cap enforced while reading. */
+  async read(path: string) {
+    const { name, absolute, size } = await this.resolve(path);
+    if (size > this.maxBytes) throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
+    try {
+      return { name, bytes: await readCapped(absolute, this.maxBytes) };
     } catch (error) {
       if (error instanceof ImportError) throw error;
-      throw missing;
+      throw new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
     }
   }
 }

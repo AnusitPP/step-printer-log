@@ -10,6 +10,7 @@ import {
   type ImportDraft,
   type UsageRow,
 } from "../domain/monthly-import";
+import type { WorkbookGrid } from "../domain/workbook-grid";
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 function checkArchive(buffer: Buffer) {
@@ -501,4 +502,63 @@ export async function parseMonthlyWorkbook(
     "ค่าใช้จ่ายตามชีตงบแยกจากต้นทุนคำนวณจำนวนแผ่น และคงชื่อทีมตามต้นฉบับ ไม่รวมชื่อที่ต่างกันอัตโนมัติ",
   );
   return result;
+}
+
+/** Rows shown per sheet in a preview; the sheet's full size is reported separately. */
+export const PREVIEW_MAX_ROWS = 500;
+
+function displayNumber(number: number, format: string | undefined) {
+  if (!format || format === "General") return String(number);
+  const decimals = /0\.(0+)/.exec(format)?.[1].length ?? 0;
+  const percent = format.includes("%");
+  return new Intl.NumberFormat("en-US", {
+    useGrouping: format.includes(","),
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+    style: percent ? "percent" : "decimal",
+  }).format(number);
+}
+
+/** What Excel would show in the cell, without failing on formula errors. */
+function displayText(cell: ExcelJS.Cell): string {
+  let raw: unknown = cell.value;
+  if (raw && typeof raw === "object") {
+    if ("formula" in raw || "sharedFormula" in raw) raw = cell.result;
+    if (raw && typeof raw === "object" && "error" in raw)
+      return String((raw as { error: unknown }).error);
+    if (raw && typeof raw === "object" && "richText" in raw)
+      return (raw as ExcelJS.CellRichTextValue).richText
+        .map((run) => run.text)
+        .join("");
+    if (raw && typeof raw === "object" && "text" in raw)
+      return String((raw as { text: unknown }).text);
+  }
+  if (raw === null || raw === undefined) return "";
+  if (raw instanceof Date) return raw.toISOString().slice(0, 10);
+  if (typeof raw === "number") return displayNumber(raw, cell.numFmt);
+  return String(raw);
+}
+
+/** Read-only grid of every sheet, for showing the workbook like Excel does. */
+export async function readWorkbookGrid(
+  buffer: Buffer,
+  filename: string,
+  maxRows = PREVIEW_MAX_ROWS,
+): Promise<WorkbookGrid> {
+  const workbook = await loadWorkbook(buffer, filename);
+  return {
+    sheets: workbook.worksheets.map((sheet) => {
+      const rowCount = sheet.rowCount,
+        columnCount = sheet.columnCount;
+      const rows: string[][] = [];
+      for (let row = 1; row <= Math.min(rowCount, maxRows); row++) {
+        const cells: string[] = [];
+        for (let column = 1; column <= columnCount; column++)
+          cells.push(displayText(sheet.getCell(row, column)));
+        rows.push(cells);
+      }
+      const merges = (sheet.model as { merges?: string[] }).merges ?? [];
+      return { name: sheet.name, rowCount, columnCount, rows, merges };
+    }),
+  };
 }

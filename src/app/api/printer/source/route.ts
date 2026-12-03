@@ -1,9 +1,7 @@
 import { sourceFolder } from "@/config/source-folder";
 import { ImportError } from "@/features/printer-dashboard/domain/monthly-import";
 import { assertLocalImportRequest } from "@/features/printer-dashboard/infrastructure/local-request";
-import { readLimitedText } from "@/features/printer-dashboard/infrastructure/request-body";
-
-const MAX_BODY_BYTES = 4096;
+import { readSourcePath } from "@/features/printer-dashboard/infrastructure/request-body";
 
 export const runtime = "nodejs";
 
@@ -13,16 +11,9 @@ export async function POST(request: Request) {
     assertLocalImportRequest(request);
     if (!sourceFolder.configured)
       throw new ImportError("ยังไม่ได้ตั้งค่าโฟลเดอร์ต้นทาง", 404);
-    let path: unknown;
-    try {
-      const body = await readLimitedText(request, MAX_BODY_BYTES);
-      path = (JSON.parse(body) as { path?: unknown }).path;
-    } catch {
-      throw new ImportError("ข้อมูลคำขอไม่ถูกต้อง");
-    }
-    if (typeof path !== "string" || !path)
-      throw new ImportError("ข้อมูลคำขอไม่ถูกต้อง");
-    const { name, bytes } = await sourceFolder.read(path);
+    const { name, bytes } = await sourceFolder.read(
+      await readSourcePath(request),
+    );
     return new Response(new Uint8Array(bytes), {
       headers: {
         "content-type":

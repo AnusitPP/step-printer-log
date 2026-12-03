@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FolderSync, Plus, RefreshCw } from "lucide-react";
+import { Eye, ExternalLink, FolderSync, Plus, RefreshCw } from "lucide-react";
 import {
   Card,
   CardHeader,
@@ -30,6 +30,7 @@ import {
   type SourceFile,
   type SourceFileStatus,
 } from "../domain/source-file";
+import { SourceFilePreview, useOpenInExcel } from "./source-file-preview";
 
 export type SourceFileView = SourceFile & { status: SourceFileStatus };
 
@@ -79,6 +80,8 @@ export function SourceFolderCard({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [previewing, setPreviewing] = useState<SourceFileView | null>(null);
+  const excel = useOpenInExcel();
   const pending = files.filter(
     (file) =>
       !file.error &&
@@ -162,6 +165,12 @@ export function SourceFolderCard({
             <AlertDescription>{error || loadError}</AlertDescription>
           </Alert>
         )}
+        {excel.error && (
+          <Alert variant="destructive">
+            <AlertTitle>เปิดไฟล์ไม่สำเร็จ</AlertTitle>
+            <AlertDescription>{excel.error}</AlertDescription>
+          </Alert>
+        )}
         {!!pending.length && (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
             <p>
@@ -216,7 +225,23 @@ export function SourceFolderCard({
                       <StatusBadge status={file.status} />
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="flex justify-end gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setPreviewing(file)}
+                    >
+                      <Eye size={16} data-icon="inline-start" />
+                      ดูตัวอย่าง
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void excel.open(file.path)}
+                    >
+                      <ExternalLink size={16} data-icon="inline-start" />
+                      เปิดใน Excel
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
@@ -232,6 +257,10 @@ export function SourceFolderCard({
           </Table>
         )}
       </CardContent>
+      <SourceFilePreview
+        file={previewing}
+        onClose={() => setPreviewing(null)}
+      />
     </Card>
   );
 }
