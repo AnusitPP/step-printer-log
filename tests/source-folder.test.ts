@@ -196,3 +196,35 @@ test("only usage-sheet period and missing-usage notes block an automatic import"
   assert.deepEqual(blockingNotes([...informational, ...blocking]), blocking);
   assert.deepEqual(blockingNotes(informational), []);
 });
+
+test("listing many small workbooks and one oversized file keeps each result", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await mkdir(join(root, "Oct_70"));
+    for (let i = 0; i < 30; i++)
+      await writeFile(
+        join(root, "Oct_70", `small-${String(i).padStart(2, "0")}.xlsx`),
+        `small ${i}`,
+      );
+    // Larger than one 64 KiB read chunk and larger than the cap.
+    await writeFile(join(root, "Oct_70", "zz-big.xlsx"), Buffer.alloc(200_000, 1));
+    const folder = new SourceFolder(root, 100_000);
+    const files = await folder.list();
+    assert.equal(files.length, 31);
+    assert.deepEqual(
+      files.slice(0, 30).map((file) => file.sha256),
+      Array.from({ length: 30 }, (_, i) =>
+        createHash("sha256").update(`small ${i}`).digest("hex"),
+      ),
+    );
+    const big = files[30];
+    assert.equal(big.path, "Oct_70/zz-big.xlsx");
+    assert.equal(big.sha256, null);
+    assert.equal(big.error, "ไฟล์ใหญ่เกิน 5 MB");
+    // A file that fits only across several chunks is read completely.
+    await writeFile(join(root, "Oct_70", "multi.xlsx"), Buffer.alloc(90_000, 2));
+    assert.equal((await folder.read("Oct_70/multi.xlsx")).bytes.length, 90_000);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
