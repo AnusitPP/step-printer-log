@@ -19,10 +19,13 @@ const hash = (text: string) => createHash("sha256").update(text).digest("hex");
  * Each fake file's content is "<year>-<month>[-warn|-nodate|-bad]#<tag>".
  * The workbook reader derives the period and warnings from that text.
  */
-function fakeSource(files: Record<string, string | { error: string }>) {
+function fakeSource(
+  files: Record<string, string | { error: string }>,
+  total = Object.keys(files).length,
+) {
   const source: SourceFileReader = {
-    async list() {
-      return Object.entries(files).map(([path, content]) => ({
+    async scan() {
+      const listed = Object.entries(files).map(([path, content]) => ({
         path,
         name: path.split("/").pop()!,
         folder: path.includes("/") ? path.split("/")[0] : "",
@@ -31,6 +34,7 @@ function fakeSource(files: Record<string, string | { error: string }>) {
         sha256: typeof content === "string" ? hash(content) : null,
         error: typeof content === "string" ? null : content.error,
       }));
+      return { files: listed, total };
     },
     async read(path) {
       const content = files[path];
@@ -253,4 +257,43 @@ test("a month with a second file is never written, even if one file matches or i
     );
     assert.deepEqual(repository.imports, [], blocked);
   }
+});
+
+test("files are grouped by their heading month even when stored under another month", async () => {
+  // nov-a.xlsx was imported by hand as October (its headings say November).
+  const stored = { ...imported(2570, 1, "2570-2#a"), id: "manual-oct" };
+  const repository = new MemoryRepository([stored, imported(2570, 2, "2570-2#old")]);
+  const result = await syncSourceFolder(
+    fakeSource({
+      "Nov_70/nov-a.xlsx": "2570-2#a",
+      "Nov_70/nov-b.xlsx": "2570-2#b",
+    }),
+    workbooks,
+    repository,
+  );
+  assert.deepEqual(result.imported, []);
+  assert.deepEqual(result.review, [
+    {
+      path: "Nov_70/nov-b.xlsx",
+      reason: "มีหลายไฟล์เป็นเดือนเดียวกัน กรุณาเลือกไฟล์ที่ถูกต้องที่หน้านำเข้า",
+    },
+  ]);
+  assert.deepEqual(repository.imports.map((r) => r.id), ["manual-oct", "old-2570-2"]);
+  assert.deepEqual(repository.history, []);
+});
+
+test("a capped listing stops the sync without writing", async () => {
+  const repository = new MemoryRepository([imported(2570, 2, "2570-2#old")]);
+  const result = await syncSourceFolder(
+    // 101 eligible workbooks, but only the first 100 could be listed; the
+    // listed November file differs from the stored one.
+    fakeSource({ "Nov_70/nov.xlsx": "2570-2#new" }, 101),
+    workbooks,
+    repository,
+  );
+  assert.deepEqual(result.imported, []);
+  assert.deepEqual(result.review, []);
+  assert.match(result.stopped ?? "", /101 ไฟล์/);
+  assert.deepEqual(repository.imports.map((r) => r.id), ["old-2570-2"]);
+  assert.deepEqual(repository.history, []);
 });
