@@ -211,3 +211,46 @@ test("a save that loses a race is reported instead of failing the sync", async (
     { path: "Mar_70/mar.xlsx", reason: "ข้อมูลเดือนนี้เปลี่ยนไปแล้ว" },
   ]);
 });
+
+test("a month with a second file is never written, even if one file matches or is blocked", async () => {
+  const duplicate =
+    "มีหลายไฟล์เป็นเดือนเดียวกัน กรุณาเลือกไฟล์ที่ถูกต้องที่หน้านำเข้า";
+
+  // One file matches the active import, the other changed: no replacement.
+  const matching = new MemoryRepository([imported(2570, 2, "2570-2#same")]);
+  const pair = await syncSourceFolder(
+    fakeSource({
+      "Nov_70/nov.xlsx": "2570-2#same",
+      "Nov_70/nov-v2.xlsx": "2570-2#changed",
+    }),
+    workbooks,
+    matching,
+  );
+  assert.deepEqual(pair.imported, []);
+  assert.deepEqual(pair.review, [{ path: "Nov_70/nov-v2.xlsx", reason: duplicate }]);
+  assert.deepEqual(matching.imports.map((r) => r.id), ["old-2570-2"]);
+  assert.deepEqual(matching.history, []);
+
+  // One file has a blocking note or a parse error, the other is valid.
+  for (const blocked of ["2570-3-warn#a", "2570-3-bad"]) {
+    const repository = new MemoryRepository();
+    const result = await syncSourceFolder(
+      fakeSource({
+        "Dec_70/a.xlsx": blocked,
+        "Dec_70/b.xlsx": "2570-3#b",
+      }),
+      workbooks,
+      repository,
+    );
+    assert.deepEqual(result.imported, [], blocked);
+    assert.deepEqual(
+      result.review,
+      [
+        { path: "Dec_70/a.xlsx", reason: duplicate },
+        { path: "Dec_70/b.xlsx", reason: duplicate },
+      ],
+      blocked,
+    );
+    assert.deepEqual(repository.imports, [], blocked);
+  }
+});

@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-auto-sync` (base: `feat/sharepoint-source-folder` at `74cc829`, which is still under review; merge that branch first, then review `git diff feat/sharepoint-source-folder...feat/sharepoint-auto-sync`)
-- Status: CHANGES REQUESTED
+- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
 
 ## Request and scope
 
@@ -81,3 +81,27 @@ Out of scope (follow-ups):
 - Items to fix:
   1. `src/features/printer-dashboard/application/sync-source-folder.ts:74` and `:110` — Same-period detection only sees files left after the active-hash, parsing, and blocking-note filters. In a targeted test with two files for FY2570 month 2, one matching the active import and one changed, sync replaced the active record and returned no review item. A file with a known period can likewise disappear from the duplicate check after a parse error or blocking note. Count known-period files before deciding whether anything can be auto-saved for that month. Cover a matching-plus-changed pair and a blocked-plus-valid pair with tests that assert zero writes.
   2. `docs/handoffs/feat-sharepoint-auto-sync.md:4` — Integrate the approved source folder revision and rerun verification before handing back auto sync for approval.
+
+## Claude response to review
+
+1. **Same-month detection now runs before any write**
+   (`application/sync-source-folder.ts`).
+   - The sync inspects every file first. It records the month of each file whose month is known:
+     - from the active import, for a file whose hash already matches
+     - from the headings, for a detected file, including one that later fails parsing or has a blocking note
+   - Only then does it decide what to save.
+   - Any month with more than one file in the folder is never written. Every non-matching file of that month is returned for review with `มีหลายไฟล์เป็นเดือนเดียวกัน…`.
+   - The new test `a month with a second file is never written…` covers three cases, each asserting zero writes and no history change:
+     - a matching + changed pair
+     - a blocking-note + valid pair
+     - a parse-error + valid pair
+   - The test fails on the previous implementation (`a335526`) and passes now.
+2. **Approved source folder revision integrated.** `feat/sharepoint-source-folder` at `cc46fde` was merged into this branch with a merge commit, so no rebase and reviewed commits are unchanged. That revision adds bounded listing memory and the README lookup description. The only conflict was the two test blocks appended to the end of `tests/source-folder.test.ts`; both were kept.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npm run lint` | Pass |
+| `npm test` | Pass, 54/54 |
+| `npm run build` | Pass |
+
