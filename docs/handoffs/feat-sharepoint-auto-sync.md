@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-auto-sync` (base: `main` at `1fa90ea`, which now contains the approved `feat/sharepoint-source-folder`)
-- Status: READY FOR REVIEW (second re-review)
+- Status: CHANGES REQUESTED
 
 ## Request and scope
 
@@ -145,3 +145,11 @@ Verification on a clean checkout (`git worktree add --detach … 8c47524`, then 
 | `npm run build` | Pass |
 | `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged; no dependency changes |
 
+## Codex review (second re-review)
+
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `1947d3f` against `main` at `1fa90ea`).
+- Scope: The implementation now groups matching files by their detected headings and stops on more than 100 listed workbooks, with regression tests for unchanged records and history. Feature boundaries and theme are preserved. No dependencies, runtime environment files, credentials, local artifacts, or imported data are added.
+- Clean checkout: `npm ci`, typecheck, lint, test (57/57), and build passed. Production audit had zero high and critical findings and the same two accepted moderate findings. No schema migration is required. The targeted checks used temporary files and a fake repository.
+- Items to fix:
+  1. `src/features/printer-dashboard/infrastructure/source-folder.ts:105` and `src/features/printer-dashboard/application/sync-source-folder.ts:76` — An unreadable first-level directory is silently counted as empty. The overflow guard therefore accepts an incomplete inventory. With a simulated directory read failure and a second workbook in that directory, auto sync still made one replacement call for the visible workbook. Preserve partial listing for the manual UI. Tell auto sync when directory enumeration was incomplete, stop before every write, and test this behavior.
+  2. `src/features/printer-dashboard/application/sync-source-folder.ts:101` — The unchanged-content decision uses the scan hash, while detection and parsing use a later read. When the scan reports a different hash but the later bytes match an active import, the current code still makes a replacement call and creates unnecessary history. Derive the unchanged-content decision from the same bytes used for detection and parsing, while keeping those files in the duplicate-period count. Test both directions of a scan/read mismatch.
