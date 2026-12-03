@@ -83,6 +83,14 @@ The RICOH zero-usage checkbox and automatic zero confirmation have been removed 
 
 Normalized records, file hashes, confirmations and replacement history persist at `.data/monthly-imports.json` (ignored by Git and outside public assets). Original Excel binaries are not retained or modified. Back up the entire `.data` directory while the server is stopped before moving machines. `IQI_MONTHLY_DATA_DIR` is a server-only optional storage-path override, also used to isolate tests. Writes use a heartbeat lock with stale recovery plus atomic file replacement. Do not manually remove a live lock.
 
+Storage permissions for the account that runs the server (`npm start` or the service account): it needs read, write, create, delete and rename rights on the storage directory (`.data/` under the working directory, or `IQI_MONTHLY_DATA_DIR`). Each save does all of the following inside that directory:
+
+- creates the directory with `mkdir -p` if it is missing. Either provision it ahead of time with these rights, or give the account create rights on its parent.
+- creates the lock directory `monthly-imports.lock`, updates its modification time every 2 seconds while the save runs, and removes it afterwards. A lock older than 10 seconds is treated as stale and replaced.
+- writes a temporary file `monthly-imports.<uuid>.tmp`, then renames it over `monthly-imports.json`. If the save fails, it deletes the temporary file.
+
+Reading the dashboard needs only read access to `monthly-imports.json`. Read-only or permission-restricted storage makes imports and deletions fail. On Windows, exclude the directory from tools that hold files open, such as backup or sync clients, because an open `monthly-imports.json` can make the rename fail.
+
 This is the agreed local-machine MVP: writes require a same-origin localhost/127.0.0.1 request. There is no user/role authentication, public deployment, Google Sheets integration or automatic monthly polling. Those require a separate deployment/authentication design. See [monthly implementation](docs/monthly-import-implementation.md) and [source review](docs/monthly-excel-source-review.md).
 
 ### Multiple-file import

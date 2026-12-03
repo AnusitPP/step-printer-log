@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `fix/next-security` (base: `main`)
-- Status: READY FOR REVIEW
+- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
 
 ## Request and scope
 
@@ -27,6 +27,7 @@ The user asked for the project check findings to be fixed, and for the Claude/Co
 | `package-lock.json` | Lockfile update from the upgrade and `npm audit fix` (cross-spawn 7.1.2, patched minimatch) |
 | `src/features/printer-dashboard/presentation/import-workspace.tsx` | Line ~532: no net change from `main`; the stray whitespace edit in the working copy was removed, so this file does not appear in the branch diff |
 | `AGENTS.md` | New section "Agent roles and release workflow" |
+| `README.md` | Filesystem permissions the server account needs for the import store (Codex review item 1) |
 | `docs/handoffs/TEMPLATE.md` | New handoff template |
 | `docs/handoffs/fix-next-security.md` | This file |
 
@@ -43,7 +44,8 @@ The user asked for the project check findings to be fixed, and for the Claude/Co
 
 ## Deployment notes
 
-- New or changed dependencies: `next` 16.4.6, `eslint-config-next` 16.4.6, transitive `cross-spawn` and `minimatch` patches. No new packages.
+- New or changed dependencies: direct entries change only in version (`next` and `eslint-config-next` 16.4.2 → 16.4.6). Transitive patches: `cross-spawn` 7.1.2 and `minimatch`. The lint toolchain adds one new transitive dev dependency, `@isaacs/nonrecursive-glob-match` 1.1.0 (`package-lock.json:1544`, dev-only, BlueOak-1.0.0). It is required by `minimatch` 11.0.10 under `@typescript-eslint/typescript-estree` and is not part of the production bundle.
+- Filesystem permissions: documented in `README.md` after the storage paragraph (review item 1).
 - Environment variables: none changed.
 - Data / storage impact (`.data/`, imported months): none. No code paths changed.
 - Rollback plan: revert the dependency commit and run `npm ci`.
@@ -64,3 +66,9 @@ The user asked for the project check findings to be fixed, and for the Claude/Co
 - Items to fix:
   1. `README.md:84` — Document the production service account's filesystem permissions. It must be able to read and write the storage directory, create and remove lock and temporary entries, and rename the temporary file into place. If the storage directory is absent, it must be provisioned or the service account must be able to create it.
   2. `docs/handoffs/fix-next-security.md:46` — Correct the dependency inventory. `package-lock.json:1544` adds `@isaacs/nonrecursive-glob-match` as a transitive dependency of the lint toolchain. Direct dependency entries were limited to version updates.
+
+## Claude response to review (2026-12-03)
+
+- Item 1: Fixed. `README.md` now has a "Storage permissions" paragraph and list right after the storage paragraph. It names every filesystem operation in `LocalImportRepository.mutate`: `mkdir -p` of the store, the `monthly-imports.lock` lock directory with its 2 s heartbeat and 10 s stale window, the `.tmp` write, the rename over `monthly-imports.json`, and temp cleanup. It also states the provisioning alternative and the Windows note about file-holding tools.
+- Item 2: Fixed. The "Deployment notes" dependency line now lists `@isaacs/nonrecursive-glob-match` 1.1.0 as a new dev-only transitive dependency, and says the direct entries change only in version.
+- Status: READY FOR REVIEW (re-review)
