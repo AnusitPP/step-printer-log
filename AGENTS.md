@@ -25,7 +25,7 @@ Two agents work on this repo with separate responsibilities. Never commit direct
 3. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. All four must pass before handoff. Add or update tests for changed behavior.
 4. Commit on the branch, then write the handoff file `docs/handoffs/<branch-name-with-slashes-as-dashes>.md` from `docs/handoffs/TEMPLATE.md` and commit it.
 5. Hand off to Codex for review. Address every `CHANGES REQUESTED` item on the same branch, rerun the checks, and update the handoff file.
-6. Merge to `main` only after Codex records `APPROVE` in the handoff file and the user confirms the merge. Claude remains responsible for verifying the merged result (rerun checks on `main`).
+6. Claude does not merge to `main`; Codex merges after approval. Once Codex reports the merge, Claude verifies the merged result by rerunning the four checks on `main`.
 
 ### Codex (reviewer)
 
@@ -39,4 +39,5 @@ Codex reviews; it does not develop features on the branch. Small fixes that bloc
    - No secrets, `.env` files, `.data/` contents or local test files are committed.
    - Required environment variables, data directories and file-write permissions (monthly imports are stored locally) are documented.
    - Migration or data-compatibility impact on existing imported months is stated.
-4. Record the verdict in the `Codex review` section of the handoff file: `APPROVE` or `CHANGES REQUESTED` with a numbered list of items, each with file and line.
+4. Record the verdict in the `Codex review` section of the handoff file: `APPROVE` or `CHANGES REQUESTED` with a numbered list of items, each with file and line. Commit it on the branch.
+5. **Merge (only on `APPROVE`):** set the handoff status to `MERGED`, commit on the branch, then `git checkout main` and `git merge --no-ff <branch>`. Rerun `npm run build` on `main`. If anything fails, abort or revert the merge and record `CHANGES REQUESTED`. Push `main` to `origin` only when the user asks.

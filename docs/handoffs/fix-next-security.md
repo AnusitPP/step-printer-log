@@ -13,7 +13,7 @@ The user asked for the project check findings to be fixed, and for the Claude/Co
   - Upgrade `eslint-config-next` to the matching 16.4.6.
   - `npm audit fix` without `--force`, which fixes `cross-spawn` (critical) and `minimatch` (moderate).
   - Remove a stray extra space before `<ImportedMonthsGrid` in `import-workspace.tsx`. The change was uncommitted and unintended.
-  - Add the agent roles and release workflow to `AGENTS.md`, plus `docs/handoffs/TEMPLATE.md` (separate commit `chore: define Claude/Codex review workflow`).
+  - Add the agent roles and release workflow to `AGENTS.md`, plus `docs/handoffs/TEMPLATE.md` (separate commit `chore: define Claude/Codex review workflow`). A follow-up commit makes Codex responsible for merging to `main` after approval, as the user asked.
 - Out of scope (follow-ups):
   - `uuid` < 11.1.1 (moderate) via `exceljs`. `npm audit fix --force` would downgrade `exceljs` to 3.4.0, which is a breaking change. Wait for an `exceljs` release that updates `uuid`.
   - `THEME.md` (untracked, not on this branch). The user has not yet decided whether to keep it under `docs/` or delete it.
