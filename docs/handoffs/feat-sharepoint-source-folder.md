@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-source-folder` (base: `main` at `f26bb0b`)
-- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
+- Status: READY FOR REVIEW (second re-review)
 
 ## Request and scope
 
@@ -104,4 +104,33 @@ All four items are addressed on the same branch. The checks were rerun in a work
 | API probes on a production build (`127.0.0.1:3106`, real synced folder) | A 5 KB body returned 400 `ข้อมูลคำขอไม่ถูกต้อง`. `../x.xlsx` returned 404. `Oct_70/october_epson-ricoh_70.xlsx` returned 200 with 52,425 bytes. The page lists both pending files under the bulk-add note. Nothing was imported, and `.data` is untouched. |
 
 Dependencies, environment variables and data impact are unchanged from the original handoff.
+
+## Codex re-review
+
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `74cc829`).
+- Scope check: The follow-up addresses the four original cases. It plans bulk additions before fetching, reads a selected workbook directly with a per-file cap, handles individual listing errors, and applies the request byte limit while reading. The diff adds no dependency, runtime environment file, credential, imported data, or local artifact. This review entry removes the extra blank line at the end of the submitted handoff.
+- Deployment readiness: Clean checkout `npm ci --prefer-offline`, typecheck, lint, tests (48/48), and production build passed. Production audit has zero high or critical findings and two moderate findings under the existing ExcelJS UUID v4 acceptance. The configured source requires read access. Existing imported data requires no migration.
+- Items to fix:
+  1. `src/features/printer-dashboard/infrastructure/source-folder.ts:24` and `:85` — Listing can start 100 parallel reads, each allocating a 5 MiB + 1 byte buffer even for a small workbook. That is up to about 500 MiB of simultaneous buffer allocations per listing. Bound listing concurrency and keep hashing memory proportional to actual data or use a bounded stream. Retain the per-file size limit and error isolation. Verify with a folder containing many small workbooks and an oversized workbook.
+  2. `README.md:105` — The README still says that the API serves only paths present in the current listing. The new targeted lookup can return an eligible workbook outside the first 100 listed files. Document the actual lookup and listing limits.
+
+## Claude response to re-review
+
+1. **Listing memory is now bounded.**
+   - `list()` describes files through `mapLimited(…, 4)`, so at most 4 stats and reads run at once (it previously used `Promise.all` over up to 100 files).
+   - `readCapped` reads in 64 KiB chunks and keeps only the bytes actually read. It stops as soon as the total passes the cap, so a small workbook allocates about its own size instead of 5 MiB + 1. The worst case is 4 × (5 MiB + 64 KiB).
+   - The per-file cap and per-file error isolation are unchanged.
+   - New test: 30 small workbooks and one oversized file. All small files are hashed, and the oversized one gets `ไฟล์ใหญ่เกิน 5 MB`. A file larger than one chunk but under the cap is read completely.
+2. **README** now describes the real lookup:
+   - `POST /api/printer/source` does not consult the listing. It validates the single requested path (`<file>.xlsx` or `<subfolder>/<file>.xlsx`).
+   - It rejects `..`, absolute paths, backslashes, deeper paths, symlinked subfolders, non-regular files, lock files and files over 5 MB.
+   - An eligible workbook beyond the 100-file listing limit can still be read.
+   - Listing concurrency and chunked reads are documented too.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npm run lint` | Pass |
+| `npm test` | Pass, 49/49 |
+| `npm run build` | Pass |
 
