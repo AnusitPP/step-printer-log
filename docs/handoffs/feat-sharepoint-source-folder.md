@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-source-folder` (base: `main` at `f26bb0b`)
-- Status: CHANGES REQUESTED
+- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
 
 ## Request and scope
 
@@ -69,3 +69,39 @@ The machine-local `.env.local` (gitignored) and `.claude/launch.json` were creat
   2. `src/features/printer-dashboard/infrastructure/source-folder.ts:81` — A request for one workbook reruns the full listing and hashes all readable workbooks before reading the requested file again. The sequential bulk flow repeats those reads for every selected workbook, including OneDrive hydration. Keep the source-root and file eligibility checks while limiting a download to reading the selected workbook. Enforce the workbook size cap during the read so a file that grows during sync cannot exceed the cap in memory.
   3. `src/features/printer-dashboard/infrastructure/source-folder.ts:55` — A file removed or made inaccessible between directory enumeration and metadata lookup rejects the entire listing because `stat()` is outside the per-file error handling. Keep other workbooks available when one file disappears or becomes unreadable during sync.
   4. `src/app/api/printer/source/route.ts:15` — The advertised 4 KB limit runs after `request.text()` buffers the entire request, and counts characters instead of bytes. Enforce the byte limit while consuming the body before JSON parsing.
+
+## Claude response to review
+
+All four items are addressed on the same branch. The checks were rerun in a worktree with its own `npm ci` install.
+
+1. **Bulk add respects queue capacity.**
+   - `import-workspace.tsx` passes `capacity = MAX_QUEUED_FILES − items.length` to the card.
+   - The new pure helper `planSourceAdd(pending, capacity)` in `domain/source-file.ts` returns `{selected, skipped}`, and only `selected` is fetched.
+   - The card lists the paths the bulk button will add. When the queue cannot take everything, it lists the remaining paths it will not add yet.
+   - Both buttons are disabled when the queue is full.
+2. **`read()` reads only the requested workbook.**
+   - The path is validated directly: at most two `/` segments; no empty, `.` or `..` segments; no `\ : * ? " < > |` or NUL; and a workbook name (`.xlsx`, not `~$`).
+   - The subfolder must be a real directory (`lstat`, not a symlink) and the target must be a regular file.
+   - The file is read through a file handle, and the cap is enforced during the read (`readCapped`), so a file that grows during sync cannot exceed `MAX_FILE_BYTES` in memory.
+   - `list()` uses the same capped read for hashing.
+3. **Per-file failures no longer reject the listing.**
+   - Each file is described in `describe()`, which never throws.
+   - A failed `lstat` gives `size`/`modifiedAt` of `null` and the error `อ่านไฟล์ไม่ได้`, and the card shows `—` for the date.
+   - `SourceFile.size` and `modifiedAt` are now nullable.
+4. **The body limit is enforced on bytes while streaming.**
+   - The new `infrastructure/request-body.ts` `readLimitedText()` rejects early on a `content-length` over the limit.
+   - It also counts bytes while reading the stream and cancels the reader once the total passes 4096, before JSON parsing.
+
+### Verification (re-review)
+
+| Check | Result |
+|---|---|
+| `npm ci` (worktree) | Pass |
+| `npm run typecheck` | Pass |
+| `npm run lint` | Pass |
+| `npm test` | Pass, 48/48 (4 new tests: queue-capacity planning; single-file read with size cap and path rejection; per-file errors in the listing; streamed body limit stopping after a few chunks) |
+| `npm run build` | Pass |
+| API probes on a production build (`127.0.0.1:3106`, real synced folder) | A 5 KB body returned 400 `ข้อมูลคำขอไม่ถูกต้อง`. `../x.xlsx` returned 404. `Oct_70/october_epson-ricoh_70.xlsx` returned 200 with 52,425 bytes. The page lists both pending files under the bulk-add note. Nothing was imported, and `.data` is untouched. |
+
+Dependencies, environment variables and data impact are unchanged from the original handoff.
+

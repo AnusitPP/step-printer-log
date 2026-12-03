@@ -20,8 +20,9 @@ export interface SourceFile {
   path: string;
   name: string;
   folder: string;
-  size: number;
-  modifiedAt: string;
+  /** null when the file could not be inspected (e.g. removed during sync). */
+  size: number | null;
+  modifiedAt: string | null;
   sha256: string | null;
   error: string | null;
 }
@@ -67,6 +68,15 @@ export function sourceFileStatus(
       record.fiscalMonth === period.fiscalMonth,
   );
   return { kind: samePeriod ? "changed" : "new", ...period };
+}
+
+/**
+ * Picks which pending source files fit in the import queue, in list order,
+ * so a bulk add never fetches files the queue would reject.
+ */
+export function planSourceAdd<T>(pending: T[], capacity: number) {
+  const room = Math.max(0, Math.floor(capacity));
+  return { selected: pending.slice(0, room), skipped: pending.slice(room) };
 }
 
 export function periodLabel(fiscalYear: number, fiscalMonth: number) {

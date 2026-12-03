@@ -408,6 +408,7 @@ export function ImportWorkspace({
           files={source.files}
           error={source.error}
           busy={busy}
+          capacity={Math.max(0, MAX_QUEUED_FILES - items.length)}
           onFiles={addFiles}
         />
       )}

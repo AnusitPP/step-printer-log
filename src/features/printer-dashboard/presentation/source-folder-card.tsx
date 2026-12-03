@@ -26,6 +26,7 @@ import {
 } from "@/shared/components/ui/alert";
 import {
   periodLabel,
+  planSourceAdd,
   type SourceFile,
   type SourceFileStatus,
 } from "../domain/source-file";
@@ -64,12 +65,15 @@ export function SourceFolderCard({
   files,
   error,
   busy,
+  capacity,
   onFiles,
 }: {
   folderName: string;
   files: SourceFileView[];
   error: string;
   busy: boolean;
+  /** Free slots left in the import queue. */
+  capacity: number;
   onFiles: (files: File[]) => void;
 }) {
   const router = useRouter();
@@ -80,6 +84,7 @@ export function SourceFolderCard({
       !file.error &&
       (file.status.kind === "new" || file.status.kind === "changed"),
   );
+  const { selected, skipped } = planSourceAdd(pending, capacity);
 
   async function add(selected: SourceFileView[]) {
     setLoading(true);
@@ -101,7 +106,10 @@ export function SourceFolderCard({
         loaded.push(
           new File([await response.blob()], entry.name, {
             type: response.headers.get("content-type") ?? "",
-            lastModified: Date.parse(entry.modifiedAt),
+            // File defaults lastModified to "now" when it is unknown.
+            ...(entry.modifiedAt && {
+              lastModified: Date.parse(entry.modifiedAt),
+            }),
           }),
         );
       }
@@ -139,11 +147,11 @@ export function SourceFolderCard({
             โหลดรายการใหม่
           </Button>
           <Button
-            disabled={disabled || !pending.length}
-            onClick={() => void add(pending)}
+            disabled={disabled || !selected.length}
+            onClick={() => void add(selected)}
           >
             <Plus size={16} data-icon="inline-start" />
-            เพิ่มไฟล์ที่ยังไม่นำเข้า ({pending.length})
+            เพิ่มไฟล์ที่ยังไม่นำเข้า ({selected.length})
           </Button>
         </div>
       </CardHeader>
@@ -153,6 +161,23 @@ export function SourceFolderCard({
             <AlertTitle>อ่านโฟลเดอร์ต้นทางไม่สำเร็จ</AlertTitle>
             <AlertDescription>{error || loadError}</AlertDescription>
           </Alert>
+        )}
+        {!!pending.length && (
+          <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+            <p>
+              {selected.length
+                ? `ปุ่ม "เพิ่มไฟล์ที่ยังไม่นำเข้า" จะเพิ่ม: ${selected
+                    .map((file) => file.path)
+                    .join(", ")}`
+                : "คิวนำเข้าเต็มแล้ว กรุณานำรายการเดิมออกหรือยืนยันนำเข้าก่อนเพิ่มไฟล์"}
+            </p>
+            {!!selected.length && !!skipped.length && (
+              <p>
+                คิวเหลือที่ว่าง {capacity} ไฟล์ จะยังไม่เพิ่ม {skipped.length}{" "}
+                ไฟล์: {skipped.map((file) => file.path).join(", ")}
+              </p>
+            )}
+          </div>
         )}
         {!error && !files.length && (
           <p className="text-sm text-muted-foreground">
@@ -180,7 +205,9 @@ export function SourceFolderCard({
                     {file.name}
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {dateFormat.format(new Date(file.modifiedAt))}
+                    {file.modifiedAt
+                      ? dateFormat.format(new Date(file.modifiedAt))
+                      : "—"}
                   </TableCell>
                   <TableCell>
                     {file.error ? (
@@ -193,7 +220,7 @@ export function SourceFolderCard({
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={disabled || !!file.error}
+                      disabled={disabled || !!file.error || capacity < 1}
                       onClick={() => void add([file])}
                     >
                       เพิ่มเข้าคิว

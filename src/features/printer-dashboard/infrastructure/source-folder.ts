@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { lstat, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { ImportError } from "../domain/monthly-import";
 import type { SourceFile } from "../domain/source-file";
@@ -8,15 +8,48 @@ import { MAX_FILE_BYTES } from "./parse-monthly-workbook";
 const MAX_SOURCE_FILES = 100;
 const isWorkbook = (name: string) =>
   name.toLowerCase().endsWith(".xlsx") && !name.startsWith("~$");
+const isPlainSegment = (segment: string) =>
+  !!segment &&
+  segment !== "." &&
+  segment !== ".." &&
+  !/[\\/:*?"<>|\0]/.test(segment);
+
+/**
+ * Reads at most `limit` bytes; throws when the file is larger, even if it grew
+ * after it was listed (for example while OneDrive is still syncing it).
+ */
+async function readCapped(path: string, limit: number) {
+  const handle = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(limit + 1);
+    let length = 0;
+    while (length <= limit) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        length,
+        buffer.length - length,
+        length,
+      );
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length > limit) throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
+    return buffer.subarray(0, length);
+  } finally {
+    await handle.close();
+  }
+}
 
 /**
  * Read-only view of a folder of monthly workbooks, such as a SharePoint
  * library synced by OneDrive. Files are read from the root and from one level
- * of subfolders (Oct_70, Nov_70, ...). Only files returned by list() can be
- * read, so request paths never reach the filesystem directly.
+ * of real subfolders (Oct_70, Nov_70, ...); symbolic links are not followed.
  */
 export class SourceFolder {
-  constructor(private readonly root: string | null) {}
+  constructor(
+    private readonly root: string | null,
+    private readonly maxBytes = MAX_FILE_BYTES,
+  ) {}
 
   get configured() {
     return this.root !== null;
@@ -50,40 +83,86 @@ export class SourceFolder {
         a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name),
     );
     return Promise.all(
-      found.slice(0, MAX_SOURCE_FILES).map(async ({ folder, name }) => {
-        const path = folder ? `${folder}/${name}` : name;
-        const info = await stat(join(root, path));
-        const base = {
-          path,
-          name,
-          folder,
-          size: info.size,
-          modifiedAt: info.mtime.toISOString(),
-        };
-        if (info.size > MAX_FILE_BYTES)
-          return { ...base, sha256: null, error: "ไฟล์ใหญ่เกิน 5 MB" };
-        try {
-          // Reading a OneDrive "online-only" file downloads it first.
-          const bytes = await readFile(join(root, path));
-          return {
-            ...base,
-            sha256: createHash("sha256").update(bytes).digest("hex"),
-            error: null,
-          };
-        } catch {
-          return { ...base, sha256: null, error: "อ่านไฟล์ไม่ได้" };
-        }
-      }),
+      found
+        .slice(0, MAX_SOURCE_FILES)
+        .map(({ folder, name }) => this.describe(folder, name)),
     );
   }
 
+  /** Never throws: one file vanishing or failing mid-sync must not hide the others. */
+  private async describe(folder: string, name: string): Promise<SourceFile> {
+    const path = folder ? `${folder}/${name}` : name;
+    const base = { path, name, folder };
+    let size: number, modifiedAt: string;
+    try {
+      const info = await lstat(join(this.root!, path));
+      if (!info.isFile()) throw new Error("not a file");
+      size = info.size;
+      modifiedAt = info.mtime.toISOString();
+    } catch {
+      return {
+        ...base,
+        size: null,
+        modifiedAt: null,
+        sha256: null,
+        error: "อ่านไฟล์ไม่ได้",
+      };
+    }
+    if (size > this.maxBytes)
+      return { ...base, size, modifiedAt, sha256: null, error: "ไฟล์ใหญ่เกิน 5 MB" };
+    try {
+      // Reading a OneDrive "online-only" file downloads it first.
+      const bytes = await readCapped(join(this.root!, path), this.maxBytes);
+      return {
+        ...base,
+        size,
+        modifiedAt,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        error: null,
+      };
+    } catch (error) {
+      return {
+        ...base,
+        size,
+        modifiedAt,
+        sha256: null,
+        error:
+          error instanceof ImportError ? error.message : "อ่านไฟล์ไม่ได้",
+      };
+    }
+  }
+
+  /**
+   * Reads one workbook. Applies the same eligibility rules as list() — a
+   * relative "<file>.xlsx" or "<subfolder>/<file>.xlsx" path, a real
+   * subfolder, a regular file — without listing or hashing other files.
+   */
   async read(path: string) {
-    const file = (await this.list()).find((entry) => entry.path === path);
-    if (!file) throw new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
-    if (file.error) throw new ImportError(file.error);
-    const bytes = await readFile(join(this.root!, file.path));
-    if (bytes.length > MAX_FILE_BYTES)
-      throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
-    return { name: file.name, bytes };
+    const missing = new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
+    if (!this.root) throw missing;
+    const segments = path.split("/");
+    if (
+      segments.length > 2 ||
+      !segments.every(isPlainSegment) ||
+      !isWorkbook(segments[segments.length - 1])
+    )
+      throw missing;
+    try {
+      if (segments.length === 2) {
+        const folder = await lstat(join(this.root, segments[0]));
+        if (!folder.isDirectory() || folder.isSymbolicLink()) throw missing;
+      }
+      const file = await lstat(join(this.root, ...segments));
+      if (!file.isFile()) throw missing;
+      if (file.size > this.maxBytes)
+        throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
+      return {
+        name: segments[segments.length - 1],
+        bytes: await readCapped(join(this.root, ...segments), this.maxBytes),
+      };
+    } catch (error) {
+      if (error instanceof ImportError) throw error;
+      throw missing;
+    }
   }
 }

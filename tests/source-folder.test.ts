@@ -6,9 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   folderPeriod,
+  planSourceAdd,
   sourceFileStatus,
 } from "../src/features/printer-dashboard/domain/source-file";
 import { SourceFolder } from "../src/features/printer-dashboard/infrastructure/source-folder";
+import { readLimitedText } from "../src/features/printer-dashboard/infrastructure/request-body";
 
 test("folder names map Mon_YY to the Buddhist fiscal period", () => {
   assert.deepEqual(folderPeriod("Oct_70"), { fiscalYear: 2570, fiscalMonth: 1 });
@@ -98,4 +100,79 @@ test("unconfigured or missing source folders fail safely", async () => {
     new SourceFolder(join(tmpdir(), "iqi-missing-" + Date.now())).list(),
     /IQI_SOURCE_DIR/,
   );
+});
+
+test("bulk add only takes files that fit in the remaining queue", () => {
+  const pending = ["a", "b", "c"];
+  assert.deepEqual(planSourceAdd(pending, 5), { selected: ["a", "b", "c"], skipped: [] });
+  assert.deepEqual(planSourceAdd(pending, 2), { selected: ["a", "b"], skipped: ["c"] });
+  assert.deepEqual(planSourceAdd(pending, 0), { selected: [], skipped: pending });
+  assert.deepEqual(planSourceAdd(pending, -3), { selected: [], skipped: pending });
+});
+
+test("read checks the requested file only and caps its size", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await mkdir(join(root, "Oct_70"));
+    await writeFile(join(root, "Oct_70", "small.xlsx"), "1234");
+    await writeFile(join(root, "Oct_70", "big.xlsx"), "123456789");
+    await mkdir(join(root, "Oct_70", "dir.xlsx"));
+    const folder = new SourceFolder(root, 5);
+
+    // Oversized files elsewhere in the folder do not affect this read.
+    assert.equal((await folder.read("Oct_70/small.xlsx")).bytes.toString(), "1234");
+    await assert.rejects(folder.read("Oct_70/big.xlsx"), /5 MB/);
+    for (const path of [
+      "Oct_70/dir.xlsx",
+      "Oct_70/missing.xlsx",
+      "Oct_70//small.xlsx",
+      "./Oct_70/small.xlsx",
+      "Oct_70/./small.xlsx",
+      "C:/Oct_70/small.xlsx",
+      "Oct_70/~$small.xlsx",
+      "",
+    ])
+      await assert.rejects(folder.read(path), /ไม่พบไฟล์/, path);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("list reports per-file problems without hiding other files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  try {
+    await writeFile(join(root, "ok.xlsx"), "ok");
+    await writeFile(join(root, "large.xlsx"), "123456789");
+    const files = await new SourceFolder(root, 5).list();
+    const byPath = Object.fromEntries(files.map((file) => [file.path, file]));
+    assert.equal(byPath["ok.xlsx"].error, null);
+    assert.equal(byPath["large.xlsx"].error, "ไฟล์ใหญ่เกิน 5 MB");
+    assert.equal(byPath["large.xlsx"].sha256, null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("request bodies are rejected once they exceed the byte limit", async () => {
+  const post = (body: BodyInit) =>
+    new Request("http://localhost/api/printer/source", { method: "POST", body });
+  assert.equal(await readLimitedText(post('{"path":"a.xlsx"}'), 4096), '{"path":"a.xlsx"}');
+  await assert.rejects(readLimitedText(post("x".repeat(4097)), 4096), /too large/);
+  // A streamed body has no content-length, so the limit applies while reading.
+  let pulls = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls += 1;
+      controller.enqueue(new Uint8Array(1024));
+      if (pulls > 100) controller.close();
+    },
+  });
+  await assert.rejects(
+    readLimitedText(
+      new Request("http://localhost/", { method: "POST", body: stream, duplex: "half" } as RequestInit),
+      4096,
+    ),
+    /too large/,
+  );
+  assert.ok(pulls < 10, `stopped after ${pulls} chunks`);
 });

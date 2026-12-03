@@ -1,6 +1,9 @@
 import { sourceFolder } from "@/config/source-folder";
 import { ImportError } from "@/features/printer-dashboard/domain/monthly-import";
 import { assertLocalImportRequest } from "@/features/printer-dashboard/infrastructure/local-request";
+import { readLimitedText } from "@/features/printer-dashboard/infrastructure/request-body";
+
+const MAX_BODY_BYTES = 4096;
 
 export const runtime = "nodejs";
 
@@ -12,8 +15,7 @@ export async function POST(request: Request) {
       throw new ImportError("ยังไม่ได้ตั้งค่าโฟลเดอร์ต้นทาง", 404);
     let path: unknown;
     try {
-      const body = await request.text();
-      if (body.length > 4096) throw new Error("too large");
+      const body = await readLimitedText(request, MAX_BODY_BYTES);
       path = (JSON.parse(body) as { path?: unknown }).path;
     } catch {
       throw new ImportError("ข้อมูลคำขอไม่ถูกต้อง");
