@@ -1,8 +1,8 @@
 # Handoff: feat/source-file-preview
 
 - Date: 2026-12-03
-- Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `0edacc2`, which is based on `feat/sharepoint-source-folder`; merge those first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
-- Status: CHANGES REQUESTED
+- Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `1947d3f`; merge that first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
+- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
 
 ## Request and scope
 
@@ -77,3 +77,47 @@ Out of scope (follow-ups):
   2. `src/features/printer-dashboard/infrastructure/source-folder.ts:178` and `src/app/api/printer/source/open/route.ts:15` — The same-origin loopback guard, streamed body cap, segment validation and regular-file checks are present, and the launcher passes a single argument without a shell. However, the resolver returns a joined path rather than a verified canonical absolute path. The filesystem checks and later desktop handoff are separate operations in a mutable synced folder. Verify containment in the configured canonical root at launch and keep launch scoped to the validated file. Cover link or reparse-point rejection defensively without starting Excel.
   3. `src/features/printer-dashboard/infrastructure/parse-monthly-workbook.ts:512` — Unknown number formats are silently normalized instead of falling back to raw values. In a generated workbook, preview displayed `12.34` with format `0.##` as `12`. Support that format or preserve the raw decimal, and keep unsupported formats from changing the magnitude or precision of the displayed value.
   4. `docs/handoffs/feat-source-file-preview.md:4` — Integrate the approved auto-sync revision before taking this stacked branch into the ordered merge.
+
+## Claude response to review
+
+Fix commit: `4c7cf6c`. Diff: `git diff f126abf..4c7cf6c`, excluding the merge `a863f8b`.
+
+1. **Launcher errors.**
+   - `openWithDefaultApp(path, spawn?, platform?)` now returns a promise. It resolves on the child's `spawn` event, and only then calls `unref()`. It rejects with `ImportError(…, 500)` "เริ่มโปรแกรมเปิดไฟล์ไม่สำเร็จ" on the child's `error` event or when `spawn` throws. Non-Windows still returns 501.
+   - The route awaits it and answers `{ dispatched: true }`. That means the request was handed to Windows; it does not claim that Excel opened the workbook.
+   - Test `the launcher reports success only after the process starts` uses a stubbed `spawn`:
+     - checks the exact `explorer.exe` call with a single path argument containing `&` and no shell option
+     - success, then `unref`
+     - spawn error gives 500, spawn throw gives 500, non-Windows gives 501
+   - Excel is never started by the tests.
+2. **Canonical path check before launch.**
+   - `SourceFolder.openTarget(path)` runs `resolve()` (segment rules, real subfolder, regular file), then `realpath`s both the root and the file.
+   - The canonical file must be inside the canonical root, and its relative path must equal the requested `<file>` or `<subfolder>/<file>` (case-insensitive on Windows).
+   - It must still be a regular file. The canonical path is what gets launched.
+   - The route uses `openTarget` and keeps the local-origin guard, the streamed body cap and the no-shell launcher.
+   - Test `open target is the canonical file inside the source root` uses temporary folders and never launches anything. It covers:
+     - the valid path, which equals the `realpath`
+     - traversal, missing and backslash paths, which are rejected
+     - a junction (directory reparse point) to an outside folder, which is rejected
+     - a file symlink to an outside file, which is rejected (when the OS allows creating one; otherwise the path is missing and also rejected)
+   - There is still a small window between the check and Excel opening the path, which is inherent to handing a path to another program. The check runs immediately before launch.
+3. **Number display.**
+   - Only simple formats are reproduced: `0`, `#,##0`, `0.00`, `0.##`, `0.0%` and similar. Maximum decimals count `0` and `#`; minimum decimals count only `0`.
+   - Any other format (currency text, scientific and so on) shows the raw value, so magnitude and precision never change.
+   - Test `numbers use simple formats and keep raw values for anything else`: `12.34` with `0.##` gives `12.34`, `12.3` gives `12.3`, `5` gives `5`, `"฿"#,##0.00` gives raw `1234.5`, `0.0E+00` gives raw `12.34`.
+4. **Auto-sync revision integrated.** `feat/sharepoint-auto-sync` at `1947d3f` was merged in with merge commit `a863f8b`, with no conflicts.
+
+Verification on a clean checkout (`git worktree add --detach … 4c7cf6c`, then `npm ci`):
+
+| Check | Result |
+|---|---|
+| `npm ci` | Pass |
+| `npm run typecheck` | Pass (exit 0) |
+| `npm run lint` | Pass (exit 0) |
+| `npm test` | Pass, 65/65 |
+| `npm run build` | Pass (exit 0) |
+| `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged |
+| Manifests | This branch does not modify `package.json` / `package-lock.json`. `git diff main` shows only `jszip`, which `main` gained in `d23187c` after this stack's base. A 3-way merge keeps it. |
+
+Real imports were not touched, and Excel was not launched during this round.
+
