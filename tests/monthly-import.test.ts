@@ -3,7 +3,9 @@ import test from "node:test";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import {
   summarizeImports,
   validatePeriod,
@@ -250,6 +252,53 @@ test("monthly validation rejects invalid periods, non-XLSX and unexpected workbo
       2570,
       1,
     ),
+  );
+});
+
+test("workbooks with default-namespace drawings parse like Excel-saved ones and keep the original hash", async () => {
+  const w = new ExcelJS.Workbook();
+  await w.xlsx.load(
+    (await workbook()) as unknown as Parameters<typeof w.xlsx.load>[0],
+  );
+  const logo = w.addImage({
+    base64:
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    extension: "png",
+  });
+  w.getWorksheet("งบ ESPON")!.addImage(logo, "H1:I2");
+  const zip = await JSZip.loadAsync(await w.xlsx.writeBuffer());
+  const name = Object.keys(zip.files).find((n) =>
+    /^xl\/drawings\/drawing\d+\.xml$/.test(n),
+  )!;
+  const xml = await zip.file(name)!.async("string");
+  // Same shape as workbooks from non-Excel generators: no xdr: prefix.
+  zip.file(
+    name,
+    xml.replace(/<(\/?)xdr:/g, "<$1").replace("xmlns:xdr=", "xmlns="),
+  );
+  const buffer = await zip.generateAsync({ type: "nodebuffer" });
+  const raw = new ExcelJS.Workbook();
+  await assert.rejects(
+    raw.xlsx.load(buffer as unknown as Parameters<typeof raw.xlsx.load>[0]),
+  );
+  const preview = await parseMonthlyWorkbook(buffer, "drawing.xlsx", 2570, 1);
+  const plain = await parseMonthlyWorkbook(
+    await workbook(),
+    "plain.xlsx",
+    2570,
+    1,
+  );
+  assert.deepEqual(preview.usage, plain.usage);
+  assert.deepEqual(preview.expenses, plain.expenses);
+  assert.equal(
+    preview.sourceHash,
+    createHash("sha256").update(buffer).digest("hex"),
+  );
+  const detected = await detectWorkbookPeriod(buffer, "drawing.xlsx");
+  assert.ok(detected.period);
+  assert.deepEqual(
+    detected.period,
+    (await detectWorkbookPeriod(await workbook(), "plain.xlsx")).period,
   );
 });
 
