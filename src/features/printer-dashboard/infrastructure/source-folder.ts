@@ -5,7 +5,6 @@ import { ImportError } from "../domain/monthly-import";
 import type { SourceFile } from "../domain/source-file";
 import { MAX_FILE_BYTES } from "./parse-monthly-workbook";
 
-const MAX_SOURCE_FILES = 100;
 const isWorkbook = (name: string) =>
   name.toLowerCase().endsWith(".xlsx") && !name.startsWith("~$");
 const isPlainSegment = (segment: string) =>
@@ -14,30 +13,53 @@ const isPlainSegment = (segment: string) =>
   segment !== ".." &&
   !/[\\/:*?"<>|\0]/.test(segment);
 
+const MAX_SOURCE_FILES = 100;
+/** Files described (stat + capped read + hash) at the same time while listing. */
+const LIST_CONCURRENCY = 4;
+const READ_CHUNK_BYTES = 64 * 1024;
+
 /**
  * Reads at most `limit` bytes; throws when the file is larger, even if it grew
  * after it was listed (for example while OneDrive is still syncing it).
+ * Memory grows with the data actually read, in 64 KiB chunks.
  */
 async function readCapped(path: string, limit: number) {
   const handle = await open(path, "r");
   try {
-    const buffer = Buffer.alloc(limit + 1);
+    const chunks: Buffer[] = [];
     let length = 0;
-    while (length <= limit) {
-      const { bytesRead } = await handle.read(
-        buffer,
-        length,
-        buffer.length - length,
-        length,
-      );
+    for (;;) {
+      const chunk = Buffer.alloc(Math.min(READ_CHUNK_BYTES, limit + 1 - length));
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, length);
       if (!bytesRead) break;
       length += bytesRead;
+      if (length > limit) throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
+      chunks.push(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
     }
-    if (length > limit) throw new ImportError("ไฟล์ใหญ่เกิน 5 MB");
-    return buffer.subarray(0, length);
+    return Buffer.concat(chunks, length);
   } finally {
     await handle.close();
   }
+}
+
+/** Runs `task` over `items` with at most `limit` in flight, keeping order. */
+async function mapLimited<T, R>(
+  items: T[],
+  limit: number,
+  task: (item: T) => Promise<R>,
+) {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await task(items[index]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+  return results;
 }
 
 /**
@@ -82,10 +104,10 @@ export class SourceFolder {
       (a, b) =>
         a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name),
     );
-    return Promise.all(
-      found
-        .slice(0, MAX_SOURCE_FILES)
-        .map(({ folder, name }) => this.describe(folder, name)),
+    return mapLimited(
+      found.slice(0, MAX_SOURCE_FILES),
+      LIST_CONCURRENCY,
+      ({ folder, name }) => this.describe(folder, name),
     );
   }
 
