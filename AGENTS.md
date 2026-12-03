@@ -21,15 +21,15 @@ Two agents work on this repo with separate responsibilities. Never commit direct
 ### Claude (developer)
 
 1. Create a branch from `main` named `feat/<topic>`, `fix/<topic>` or `chore/<topic>`.
-2. Implement only the requested scope. Note anything out of scope as a follow-up instead of doing it.
+2. Implement the scope defined by Codex. Bring proposed scope changes back to Codex and record out-of-scope work as a follow-up.
 3. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. All four must pass before handoff. Add or update tests for changed behavior.
 4. Commit on the branch, then write the handoff file `docs/handoffs/<branch-name-with-slashes-as-dashes>.md` from `docs/handoffs/TEMPLATE.md` and commit it.
 5. Hand off to Codex for review. Address every `CHANGES REQUESTED` item on the same branch, rerun the checks, and update the handoff file.
 6. Claude does not merge to `main`; Codex merges after approval. Once Codex reports the merge, Claude verifies the merged result by rerunning the four checks on `main`.
 
-### Codex (reviewer)
+### Codex (scope owner and reviewer)
 
-Codex reviews; it does not develop features on the branch. Small fixes that block approval go back to Claude as `CHANGES REQUESTED`.
+Codex defines the scope and acceptance criteria from the user's request and adjusts them as needed during planning and review. Claude develops the feature. Fixes that block approval go back to Claude as `CHANGES REQUESTED`.
 
 1. Read the handoff file and `git diff main...<branch>`.
 2. **Scope check:** every change maps to the stated request; nothing missing; no unrequested refactors, UI changes or dependency changes; feature-first architecture and theme rules in this file are followed.
