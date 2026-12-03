@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-source-folder` (base: `main` at `f26bb0b`)
-- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
+- Status: CHANGES REQUESTED
 
 ## Request and scope
 
@@ -105,3 +105,11 @@ All four items are addressed on the same branch. The checks were rerun in a work
 
 Dependencies, environment variables and data impact are unchanged from the original handoff.
 
+## Codex re-review
+
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `74cc829`).
+- Scope check: The follow-up addresses the four original cases. It plans bulk additions before fetching, reads a selected workbook directly with a per-file cap, handles individual listing errors, and applies the request byte limit while reading. The diff adds no dependency, runtime environment file, credential, imported data, or local artifact. This review entry removes the extra blank line at the end of the submitted handoff.
+- Deployment readiness: Clean checkout `npm ci --prefer-offline`, typecheck, lint, tests (48/48), and production build passed. Production audit has zero high or critical findings and two moderate findings under the existing ExcelJS UUID v4 acceptance. The configured source requires read access. Existing imported data requires no migration.
+- Items to fix:
+  1. `src/features/printer-dashboard/infrastructure/source-folder.ts:24` and `:85` — Listing can start 100 parallel reads, each allocating a 5 MiB + 1 byte buffer even for a small workbook. That is up to about 500 MiB of simultaneous buffer allocations per listing. Bound listing concurrency and keep hashing memory proportional to actual data or use a bounded stream. Retain the per-file size limit and error isolation. Verify with a folder containing many small workbooks and an oversized workbook.
+  2. `README.md:105` — The README still says that the API serves only paths present in the current listing. The new targeted lookup can return an eligible workbook outside the first 100 listed files. Document the actual lookup and listing limits.
