@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `219560b`; merge that first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
-- Status: READY FOR REVIEW (after the auto-sync third re-review)
+- Status: MERGED
 
 ## Request and scope
 
@@ -149,3 +149,11 @@ Verification on a clean checkout (`git worktree add --detach … 65b098d`, then 
 | Manifests | `package.json` and `package-lock.json` are unchanged from `e28b939` |
 
 Real imports were not touched, and Excel was not launched during this round.
+
+## Codex review (second re-review)
+
+- Verdict: **APPROVE** (2026-12-03, reviewed `c83f2ef`).
+- Scope: The auto-sync prerequisite is on main. Merge `65b098d` keeps `SourceFolder.resolve()` and returns the SHA-256 of its capped read. The canonical-path checks, same-origin loopback guard and launcher behavior from the previous review remain intact. No package manifest, runtime environment file, secret, local artifact, or imported data is added.
+- Clean checkout: `npm ci`, typecheck, lint, test (69/69), and build passed. Production audit found zero high and critical findings and the same two accepted moderate findings (`uuid` via ExcelJS, which uses UUID v4).
+- Deployment: Preview and desktop open add no writes or migration. The existing source read permission and Windows desktop/file association requirements apply. Tests use temporary workbooks and a stubbed launcher. The review did not use live import data or launch desktop Excel.
+- Items to fix: None.
