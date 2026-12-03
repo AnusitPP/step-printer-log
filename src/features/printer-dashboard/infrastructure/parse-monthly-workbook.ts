@@ -507,15 +507,22 @@ export async function parseMonthlyWorkbook(
 /** Rows shown per sheet in a preview; the sheet's full size is reported separately. */
 export const PREVIEW_MAX_ROWS = 500;
 
+/** Plain number formats the preview can reproduce: 0, #,##0, 0.00, 0.##, 0%, … */
+const SIMPLE_NUMBER_FORMAT = /^[#0,]*0(?:\.([0#]+))?(%?)$/;
+
+/**
+ * Formats a number like Excel for simple formats. Any other format shows the
+ * raw value, so an unsupported format never changes its magnitude or precision.
+ */
 function displayNumber(number: number, format: string | undefined) {
-  if (!format || format === "General") return String(number);
-  const decimals = /0\.(0+)/.exec(format)?.[1].length ?? 0;
-  const percent = format.includes("%");
+  const match = format ? SIMPLE_NUMBER_FORMAT.exec(format) : null;
+  if (!match) return String(number);
+  const decimals = match[1] ?? "";
   return new Intl.NumberFormat("en-US", {
-    useGrouping: format.includes(","),
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-    style: percent ? "percent" : "decimal",
+    useGrouping: format!.includes(","),
+    minimumFractionDigits: decimals.replace(/#/g, "").length,
+    maximumFractionDigits: decimals.length,
+    style: match[2] ? "percent" : "decimal",
   }).format(number);
 }
 

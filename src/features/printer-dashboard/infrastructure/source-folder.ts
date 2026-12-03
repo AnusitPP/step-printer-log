@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstat, open, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { ImportError } from "../domain/monthly-import";
 import type { SourceFile } from "../domain/source-file";
 import { MAX_FILE_BYTES } from "./parse-monthly-workbook";
@@ -188,6 +188,40 @@ export class SourceFolder {
       const file = await lstat(absolute);
       if (!file.isFile()) throw missing;
       return { name: segments[segments.length - 1], absolute, size: file.size };
+    } catch {
+      throw missing;
+    }
+  }
+
+  /**
+   * Canonical absolute path of a listed workbook, for handing to another
+   * program. On top of resolve(), the real path (links, junctions and other
+   * reparse points resolved) must lie inside the real source root and name
+   * exactly the validated "<file>" or "<subfolder>/<file>" entry; anything
+   * that resolves elsewhere is treated as missing.
+   */
+  async openTarget(path: string) {
+    const { absolute } = await this.resolve(path);
+    const missing = new ImportError("ไม่พบไฟล์นี้ในโฟลเดอร์ต้นทาง", 404);
+    try {
+      const [root, target] = await Promise.all([
+        realpath(this.root!),
+        realpath(absolute),
+      ]);
+      const inside = relative(root, target);
+      const same =
+        process.platform === "win32"
+          ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+          : (a: string, b: string) => a === b;
+      if (
+        !inside ||
+        isAbsolute(inside) ||
+        inside.split(sep)[0] === ".." ||
+        !same(inside.split(sep).join("/"), path)
+      )
+        throw missing;
+      if (!(await lstat(target)).isFile()) throw missing;
+      return target;
     } catch {
       throw missing;
     }

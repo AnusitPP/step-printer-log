@@ -6,17 +6,18 @@ import { readSourcePath } from "@/features/printer-dashboard/infrastructure/requ
 
 export const runtime = "nodejs";
 
-/** Opens one source workbook in Excel on this machine. */
+/** Hands one source workbook to Excel on this machine (see openWithDefaultApp). */
 export async function POST(request: Request) {
   try {
     assertLocalImportRequest(request);
     if (!sourceFolder.configured)
       throw new ImportError("ยังไม่ได้ตั้งค่าโฟลเดอร์ต้นทาง", 404);
-    const { absolute } = await sourceFolder.resolve(
+    const target = await sourceFolder.openTarget(
       await readSourcePath(request),
     );
-    openWithDefaultApp(absolute);
-    return Response.json({ opened: true });
+    await openWithDefaultApp(target);
+    // The launcher started; Excel opens the workbook on its own afterwards.
+    return Response.json({ dispatched: true });
   } catch (error) {
     if (error instanceof ImportError)
       return Response.json({ error: error.message }, { status: error.status });

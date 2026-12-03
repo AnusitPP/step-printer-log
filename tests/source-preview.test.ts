@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ExcelJS from "exceljs";
@@ -11,6 +11,10 @@ import {
 import { readWorkbookGrid } from "../src/features/printer-dashboard/infrastructure/parse-monthly-workbook";
 import { SourceFolder } from "../src/features/printer-dashboard/infrastructure/source-folder";
 import { readSourcePath } from "../src/features/printer-dashboard/infrastructure/request-body";
+import {
+  openWithDefaultApp,
+  type Spawn,
+} from "../src/features/printer-dashboard/infrastructure/open-file";
 
 test("column labels follow Excel", () => {
   assert.deepEqual(
@@ -95,4 +99,121 @@ test("source path bodies are validated", async () => {
   assert.equal(await readSourcePath(post('{"path":"a.xlsx"}')), "a.xlsx");
   for (const body of ["{", "{}", '{"path":3}', '{"path":""}', "x".repeat(5000)])
     await assert.rejects(readSourcePath(post(body)), /ข้อมูลคำขอไม่ถูกต้อง/);
+});
+
+test("numbers use simple formats and keep raw values for anything else", async () => {
+  const w = new ExcelJS.Workbook();
+  const sheet = w.addWorksheet("N");
+  const cases: [number, string, string][] = [
+    [12.34, "0.##", "12.34"],
+    [12.3, "0.##", "12.3"],
+    [5, "0.##", "5"],
+    [12.345, "0.00", "12.35"],
+    [1234.5, "#,##0", "1,235"],
+    [0.256, "0.0%", "25.6%"],
+    [1234.5, '"฿"#,##0.00', "1234.5"],
+    [12.34, "0.0E+00", "12.34"],
+    [7.25, "General", "7.25"],
+  ];
+  cases.forEach(([value, format], i) => {
+    const cell = sheet.getCell(i + 1, 1);
+    cell.value = value;
+    cell.numFmt = format;
+  });
+  const grid = await readWorkbookGrid(
+    Buffer.from(await w.xlsx.writeBuffer()),
+    "numbers.xlsx",
+  );
+  assert.deepEqual(
+    grid.sheets[0].rows.map((row) => row[0]),
+    cases.map(([, , shown]) => shown),
+  );
+});
+
+function stubSpawn(behaviour: "spawn" | "error" | "throw") {
+  const calls: { command: string; args: string[]; options: object }[] = [];
+  let unrefs = 0;
+  const spawn: Spawn = (command, args, options) => {
+    calls.push({ command, args, options });
+    if (behaviour === "throw") throw new Error("EACCES");
+    const listeners: Record<string, (arg?: unknown) => void> = {};
+    queueMicrotask(() =>
+      behaviour === "spawn"
+        ? listeners.spawn?.()
+        : listeners.error?.(new Error("ENOENT")),
+    );
+    return {
+      once(event: string, listener: (arg?: never) => void) {
+        listeners[event] = listener as (arg?: unknown) => void;
+        return this;
+      },
+      unref() {
+        unrefs += 1;
+      },
+    } as ReturnType<Spawn>;
+  };
+  return { spawn, calls, unrefs: () => unrefs };
+}
+
+test("the launcher reports success only after the process starts", async () => {
+  const ok = stubSpawn("spawn");
+  const target = String.raw`C:\src\Oct_70\a & b.xlsx`;
+  await openWithDefaultApp(target, ok.spawn, "win32");
+  assert.deepEqual(ok.calls, [
+    {
+      command: "explorer.exe",
+      args: [target],
+      options: { detached: true, stdio: "ignore", windowsHide: false },
+    },
+  ]);
+  assert.equal(ok.unrefs(), 1);
+
+  for (const behaviour of ["error", "throw"] as const) {
+    const failing = stubSpawn(behaviour);
+    await assert.rejects(
+      openWithDefaultApp(String.raw`C:\x.xlsx`, failing.spawn, "win32"),
+      (error: Error & { status?: number }) =>
+        /เริ่มโปรแกรมเปิดไฟล์ไม่สำเร็จ/.test(error.message) && error.status === 500,
+      behaviour,
+    );
+  }
+
+  const linux = stubSpawn("spawn");
+  await assert.rejects(
+    openWithDefaultApp("/x.xlsx", linux.spawn, "linux"),
+    (error: Error & { status?: number }) => error.status === 501,
+  );
+  assert.deepEqual(linux.calls, []);
+});
+
+test("open target is the canonical file inside the source root", async () => {
+  const root = await mkdtemp(join(tmpdir(), "iqi-source-"));
+  const outside = await mkdtemp(join(tmpdir(), "iqi-outside-"));
+  try {
+    await mkdir(join(root, "Oct_70"));
+    await writeFile(join(root, "Oct_70", "oct.xlsx"), "x");
+    await writeFile(join(outside, "secret.xlsx"), "secret");
+    const folder = new SourceFolder(root);
+    assert.equal(
+      await folder.openTarget("Oct_70/oct.xlsx"),
+      await realpath(join(root, "Oct_70", "oct.xlsx")),
+    );
+    for (const path of ["../oct.xlsx", "Oct_70/missing.xlsx", String.raw`Oct_70\oct.xlsx`])
+      await assert.rejects(folder.openTarget(path), /ไม่พบไฟล์/, path);
+
+    // A junction (directory reparse point) to a folder outside the root.
+    await symlink(outside, join(root, "Link_70"), "junction");
+    await assert.rejects(folder.openTarget("Link_70/secret.xlsx"), /ไม่พบไฟล์/);
+
+    // A file symbolic link, where the OS allows creating one.
+    try {
+      await symlink(join(outside, "secret.xlsx"), join(root, "Oct_70", "link.xlsx"), "file");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    }
+    await assert.rejects(folder.openTarget("Oct_70/link.xlsx"), /ไม่พบไฟล์/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
 });
