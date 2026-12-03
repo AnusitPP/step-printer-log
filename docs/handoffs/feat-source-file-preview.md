@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `0edacc2`, which is based on `feat/sharepoint-source-folder`; merge those first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
-- Status: READY FOR REVIEW
+- Status: CHANGES REQUESTED
 
 ## Request and scope
 
@@ -67,10 +67,13 @@ Out of scope (follow-ups):
 - Display formatting covers the common formats (`#,##0`, `0.00`, `%`, dates as ISO). Other custom formats show the raw number.
 - The preview shows up to 500 rows per sheet and says when more exist. Workbooks are already capped at 3000 rows × 60 columns by `loadWorkbook`.
 
-## Codex review
+## ## Codex review
 
-- Verdict:
-- Scope check:
-- Deployment readiness:
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `493d25b` against `0edacc2`).
+- Scope: The preview and desktop open work use feature-first code and shared shadcn primitives with semantic theme tokens. Both package manifests are byte-for-byte unchanged from the auto-sync base. No new environment files, imported data, credentials, or local artifacts are committed.
+- Clean checkout: `npm ci`, typecheck, lint, test (59/59), and production build passed. Production audit had zero high and critical findings and the same two accepted moderate findings. Existing read permissions and Windows desktop/file association requirements apply. Preview and open add no import mutations or migration. The Codex review did not launch desktop Excel.
 - Items to fix:
-  1.
+  1. `src/app/api/printer/source/open/route.ts:18` and `src/features/printer-dashboard/infrastructure/open-file.ts:18` — The route returns `opened: true` before the child reports whether it could start. Treat a spawn error as an API failure, and report successful dispatch without claiming Excel has opened the workbook. Test with a stubbed launcher.
+  2. `src/features/printer-dashboard/infrastructure/source-folder.ts:178` and `src/app/api/printer/source/open/route.ts:15` — The same-origin loopback guard, streamed body cap, segment validation and regular-file checks are present, and the launcher passes a single argument without a shell. However, the resolver returns a joined path rather than a verified canonical absolute path. The filesystem checks and later desktop handoff are separate operations in a mutable synced folder. Verify containment in the configured canonical root at launch and keep launch scoped to the validated file. Cover link or reparse-point rejection defensively without starting Excel.
+  3. `src/features/printer-dashboard/infrastructure/parse-monthly-workbook.ts:512` — Unknown number formats are silently normalized instead of falling back to raw values. In a generated workbook, preview displayed `12.34` with format `0.##` as `12`. Support that format or preserve the raw decimal, and keep unsupported formats from changing the magnitude or precision of the displayed value.
+  4. `docs/handoffs/feat-source-file-preview.md:4` — Integrate the approved auto-sync revision before taking this stacked branch into the ordered merge.
