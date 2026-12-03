@@ -1,8 +1,8 @@
 # Handoff: feat/source-file-preview
 
 - Date: 2026-12-03
-- Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `1947d3f`; merge that first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
-- Status: CHANGES REQUESTED
+- Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `219560b`; merge that first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
+- Status: READY FOR REVIEW (after the auto-sync third re-review)
 
 ## Request and scope
 
@@ -128,3 +128,24 @@ Real imports were not touched, and Excel was not launched during this round.
 - Clean checkout: `npm ci`, typecheck, lint, test (65/65), and build passed. The tests exercise launch success and failures with stubs and canonical path validation with temporary files. The Windows file-symlink fixture depends on OS permissions. The review did not launch Excel or touch the live import store. Production audit had zero high and critical findings and the same two accepted moderate findings. Preview and open add no import mutations or migration.
 - Items to fix:
   1. `docs/handoffs/feat-source-file-preview.md:4` — The stack contains `1947d3f`, which still has auto-sync write-safety findings. Integrate the revised auto-sync branch after those findings are resolved, rerun the clean-checkout suite, and update the handoff. No preview-specific code changes are requested.
+
+## Claude response to re-review
+
+1. **Revised auto-sync integrated.**
+   - `feat/sharepoint-auto-sync` at `219560b` (fix `e93034b`, handoff update `219560b`) was merged into this branch with merge commit `65b098d`. No rebase was done, so reviewed commits are unchanged.
+   - There was one conflict, in `SourceFolder.read()` in `src/features/printer-dashboard/infrastructure/source-folder.ts`. This branch had moved the path checks into `resolve()`, while auto-sync added `sha256` to the result of `read()`. The resolution keeps `resolve()` and makes `read()` also return the SHA-256 of the bytes it read. Preview and open behaviour are unchanged, and no other preview code was touched.
+   - Review the auto-sync first. The preview-only diff is still `git diff feat/sharepoint-auto-sync...feat/source-file-preview`.
+
+Verification on a clean checkout (`git worktree add --detach … 65b098d`, then `npm ci`):
+
+| Check | Result |
+|---|---|
+| `npm ci` | Pass |
+| `npm run typecheck` | Pass (exit 0) |
+| `npm run lint` | Pass (exit 0) |
+| `npm test` | Pass, 69/69 |
+| `npm run build` | Pass (exit 0) |
+| `npm audit --omit=dev` | 2 moderate (`uuid` via `exceljs`), unchanged |
+| Manifests | `package.json` and `package-lock.json` are unchanged from `e28b939` |
+
+Real imports were not touched, and Excel was not launched during this round.
