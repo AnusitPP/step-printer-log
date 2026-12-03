@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/sharepoint-source-folder` (base: `main` at `f26bb0b`)
-- Status: READY FOR REVIEW
+- Status: CHANGES REQUESTED
 
 ## Request and scope
 
@@ -59,10 +59,13 @@ The machine-local `.env.local` (gitignored) and `.claude/launch.json` were creat
 - The status relies on the `<Mon>_<YY>` folder convention. The import period still comes from the workbook headings, so a mislabelled folder affects only the badge.
 - `x-source-name` is URI-encoded. The client currently uses the listed `name` instead of the header. The header is kept for API consumers.
 
-## Codex review
+## ## Codex review
 
-- Verdict:
-- Scope check:
-- Deployment readiness:
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `e1d0d96` against `main` at `e695c80`).
+- Scope check: The diff adds the requested OneDrive source and related tests and documentation. Existing feature boundaries and semantic UI components are preserved. There are no committed credentials, runtime environment files, import data, or local test artifacts. The committed `.env.example` is a setup template. The merge tree with the XLSX fix is conflict-free.
+- Deployment readiness: On a clean checkout, `npm ci`, typecheck, lint, tests (44/44), and build passed. Production audit contained zero high or critical findings and the same two moderate `uuid` / `exceljs` findings accepted in the Next.js review because ExcelJS uses UUID v4. `IQI_SOURCE_DIR` is optional and requires read access. The monthly store paths and write permissions are documented. Existing imports require no migration.
 - Items to fix:
-  1.
+  1. `src/features/printer-dashboard/presentation/source-folder-card.tsx:143` — The bulk action downloads the complete pending list before checking queue capacity. In a production browser with 21 pending workbooks, all 21 fetches returned HTTP 200, the empty 20-slot queue rejected the batch, and no file was queued. Respect the remaining capacity before fetching and make it clear which files will be added.
+  2. `src/features/printer-dashboard/infrastructure/source-folder.ts:81` — A request for one workbook reruns the full listing and hashes all readable workbooks before reading the requested file again. The sequential bulk flow repeats those reads for every selected workbook, including OneDrive hydration. Keep the source-root and file eligibility checks while limiting a download to reading the selected workbook. Enforce the workbook size cap during the read so a file that grows during sync cannot exceed the cap in memory.
+  3. `src/features/printer-dashboard/infrastructure/source-folder.ts:55` — A file removed or made inaccessible between directory enumeration and metadata lookup rejects the entire listing because `stat()` is outside the per-file error handling. Keep other workbooks available when one file disappears or becomes unreadable during sync.
+  4. `src/app/api/printer/source/route.ts:15` — The advertised 4 KB limit runs after `request.text()` buffers the entire request, and counts characters instead of bytes. Enforce the byte limit while consuming the body before JSON parsing.
