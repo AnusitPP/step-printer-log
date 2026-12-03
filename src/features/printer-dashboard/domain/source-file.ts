@@ -71,6 +71,24 @@ export function sourceFileStatus(
 }
 
 /**
+ * Import notes that stop an automatic import from the source folder. Only the
+ * usage sheets (EPSON, RICOH) matter for this: a usage period that differs
+ * from the detected month, or a brand without usage numbers. Everything else
+ * (budget-sheet notes, empty expense cells, per-user RICOH data, rounding) is
+ * informational. Matches the parser's note texts.
+ */
+const BLOCKING_NOTES = [
+  /^(EPSON|RICOH): ช่วงวันที่ .* ต่างจากเดือนที่เลือก/,
+  /^(EPSON|RICOH): ยังไม่มีข้อมูลปริมาณพิมพ์/,
+];
+
+export function blockingNotes(warnings: string[]) {
+  return warnings.filter((warning) =>
+    BLOCKING_NOTES.some((pattern) => pattern.test(warning)),
+  );
+}
+
+/**
  * Picks which pending source files fit in the import queue, in list order,
  * so a bulk add never fetches files the queue would reject.
  */

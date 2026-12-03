@@ -1,0 +1,82 @@
+# Handoff: feat/sharepoint-auto-sync
+
+- Date: 2026-12-03
+- Branch: `feat/sharepoint-auto-sync` (base: `feat/sharepoint-source-folder` at `74cc829`, which is still under review; merge that branch first, then review `git diff feat/sharepoint-source-folder...feat/sharepoint-auto-sync`)
+- Status: READY FOR REVIEW
+
+## Request and scope
+
+The user wants to open the web app and see data from the SharePoint files without importing by hand, plus a refresh button. Their decisions:
+
+- Location: the Dashboard page.
+- When a month already has data and the SharePoint file changed, replace it automatically. The previous record goes to history.
+- Real workbooks always contain informational notes. Only the first two sheets (EPSON, RICOH) matter, so notes from the budget sheets must not stop an automatic import.
+
+In scope:
+
+- Opening `/dashboard` with `IQI_SOURCE_DIR` set syncs the folder automatically. "รีเฟรชข้อมูล" runs the sync again.
+- For each new or changed `.xlsx`:
+  - The period is detected from the workbook headings and the file is parsed.
+  - It is imported automatically, replacing the existing month if there is one, unless a blocking note applies.
+  - A file that needs a person is listed on the Dashboard with its reason and a link to `/printer/import`. Nothing is written for it. Reasons are:
+    - a blocking note
+    - unknown period
+    - two files for the same month
+    - unreadable or too large
+    - a repository conflict
+
+Out of scope (follow-ups):
+
+- Excel-like table preview of a source file, and a button that opens the file. The user asked for this during this work; it will be a separate branch.
+- Microsoft Graph / scheduled background sync.
+- Showing informational notes on the Dashboard. They stay visible in the import preview.
+
+## Changes
+
+| File | Change |
+|---|---|
+| `src/features/printer-dashboard/domain/source-file.ts` | `blockingNotes(warnings)`. Only usage-sheet notes block an automatic import: an EPSON/RICOH date range that differs from the detected month, and an EPSON/RICOH sheet without usage numbers. All other notes are informational. Patterns match the parser's note texts. |
+| `src/features/printer-dashboard/application/sync-source-folder.ts` | New use case `syncSourceFolder(source, workbooks, repository)` with ports for the folder and the workbook parser. It skips files whose hash is already imported. It sends files to review for: a listing error, no detected period, blocking notes, several files for one month, or a parse or save `ImportError`. Otherwise it saves the file, with `replaceId` when the month exists. Returns `{checked, imported, review}`. |
+| `src/app/api/printer/source/sync/route.ts` | `POST` with `assertLocalImportRequest`; 404 when `IQI_SOURCE_DIR` is unset. Concurrent requests share one running sync, so two tabs cannot race a replace. Revalidates `/dashboard` and `/printer/import` when something was imported. `no-store`. |
+| `src/features/printer-dashboard/presentation/source-sync-bar.tsx` | New client component, built only from existing Button, Alert and Link primitives and semantic tokens. It syncs on mount and on "รีเฟรชข้อมูล", and shows a status line with what was imported (or that nothing new was importable). An Alert lists files needing review and links to the import page. When data changed it calls `router.refresh()`. The last result is kept for 15 s so the remount caused by the refresh neither loses the message nor syncs twice. |
+| `src/features/printer-dashboard/presentation/monthly-dashboard.tsx` | Optional `sourceSync` prop renders the bar under the header. |
+| `src/app/dashboard/page.tsx` | Passes `sourceSync={sourceFolder.configured}`. |
+| `tests/source-sync.test.ts` | 3 tests with in-memory fakes: new and changed months are imported and history is kept, and a second sync is a no-op; every review reason writes nothing; a save conflict becomes a review item. |
+| `tests/source-folder.test.ts` | Test for `blockingNotes` using real parser note texts. |
+
+## Verification (Claude)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npm run lint` | Pass |
+| `npm test` | Pass, 52/52 |
+| `npm run build` | Pass; `/api/printer/source/sync` is dynamic |
+| `npm audit --omit=dev` | No dependency changes |
+| Browser, production build on `127.0.0.1:3106`, real synced folder, `IQI_MONTHLY_DATA_DIR` pointed at a scratch copy of `.data` | Opening `/dashboard` imported `Nov_70/november_epson-ricoh_70.xlsx` (its notes are all informational) and showed "อัปเดตจาก SharePoint 1 เดือน: พฤศจิกายน ปีงบ 2570". The Dashboard switched to November. `Oct_70/october_epson-ricoh_70.xlsx` was listed for review: RICOH dates are August and the RICOH sheet has no usage numbers. Pressing "รีเฟรชข้อมูล" again imported nothing and showed "ไม่มีข้อมูลใหม่ที่นำเข้าอัตโนมัติได้". The copy went from 6 to 7 imports, with history unchanged at 4. The real `.data/monthly-imports.json` hash was unchanged (`9ffca309…`). |
+
+## Deployment notes
+
+- New or changed dependencies: none.
+- Environment variables: none new. Behaviour is active only when `IQI_SOURCE_DIR` is set.
+- Filesystem permissions: the server needs read access to `IQI_SOURCE_DIR` and write access to the monthly data directory (as for manual imports).
+- Data / storage impact:
+  - Opening the Dashboard now **writes** imports without a confirmation click.
+  - A changed workbook replaces the month, and the previous record goes to `history` in `monthly-imports.json`.
+  - On the first run after deployment, every month whose SharePoint file differs from the stored import is replaced, if it has no blocking note.
+  - No schema change, and existing records stay compatible.
+- Rollback plan: revert the branch, or unset `IQI_SOURCE_DIR`. Replaced months can be restored from `history`.
+
+## Risks and questions for the reviewer
+
+- `blockingNotes` matches the parser's Thai note texts. If a note text changes, the `blockingNotes` test only covers the strings that are copied into it. Structured note codes would be sturdier, but they would change the parser and the stored drafts, so I kept them out of scope.
+- The sync runs on every Dashboard open. It reads and hashes up to 100 files, as the import page already does.
+- The sync ignores files whose hash matches any active import, so restoring an old month by hand is not undone by the next sync. A changed file for that month is re-imported, though, as requested.
+
+## Codex review
+
+- Verdict:
+- Scope check:
+- Deployment readiness:
+- Items to fix:
+  1.

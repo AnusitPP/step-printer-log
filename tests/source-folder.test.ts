@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  blockingNotes,
   folderPeriod,
   planSourceAdd,
   sourceFileStatus,
@@ -175,4 +176,23 @@ test("request bodies are rejected once they exceed the byte limit", async () => 
     /too large/,
   );
   assert.ok(pulls < 10, `stopped after ${pulls} chunks`);
+});
+
+test("only usage-sheet period and missing-usage notes block an automatic import", () => {
+  const blocking = [
+    "RICOH: ช่วงวันที่ From [2026-08-01] To [2026-08-31] ต่างจากเดือนที่เลือก กรุณายืนยันช่วงข้อมูล",
+    "RICOH: ยังไม่มีข้อมูลปริมาณพิมพ์ ไม่แทนด้วยศูนย์",
+    "EPSON: ยังไม่มีข้อมูลปริมาณพิมพ์ ไม่แทนด้วยศูนย์",
+  ];
+  const informational = [
+    "งบ Ricoh: หัวตารางระบุ ตุลาคม 2569 ต่างจากช่วงที่เลือก กรุณายืนยันช่วงข้อมูล",
+    "ไม่พบชีตงบ RICOH",
+    "EPSON: 1 รายการค่าใช้จ่ายว่างหรือเป็นขีด เก็บเป็นยังไม่มีข้อมูล",
+    "RICOH เป็นข้อมูลรายผู้ใช้ ยังไม่จับคู่เป็นทีม และไม่นำชื่อบุคคลมาแสดงเป็นชื่อทีม",
+    "RICOH แถว 7 (A): Total 10 ไม่ตรงกับ Print 4 + Copy 5 · ใช้ยอด Total ตามไฟล์ 10 แผ่น โดยไม่แก้ต้นฉบับ",
+    "EPSON: ยอดจัดสรรใบแจ้งหนี้ต่างจากรายการค่าส่วนเกินที่ปัดเศษแล้ว 0.01 บาท คงยอดทั้งสองตามต้นฉบับ",
+    "ค่าใช้จ่ายตามชีตงบแยกจากต้นทุนคำนวณจำนวนแผ่น และคงชื่อทีมตามต้นฉบับ ไม่รวมชื่อที่ต่างกันอัตโนมัติ",
+  ];
+  assert.deepEqual(blockingNotes([...informational, ...blocking]), blocking);
+  assert.deepEqual(blockingNotes(informational), []);
 });
