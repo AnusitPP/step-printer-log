@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import {
   brands,
   calendarPeriod,
@@ -100,6 +101,29 @@ function header(sheet: ExcelJS.Worksheet, required: string[]) {
     `ชีต ${sheet.name}: ไม่พบหัวตาราง ${required.join(", ")}`,
   );
 }
+const DRAWING_PART = /^\/?xl\/drawings\/(?:_rels\/)?[^/]+\.xml(?:\.rels)?$/i;
+const WORKSHEET_PART = /^\/?xl\/worksheets\/[^/]+\.xml$/i;
+const DRAWING_REF =
+  /<((?:[\w.-]+:)?)drawing\b[^>]*?(?:\/>|>[\s\S]*?<\/\1drawing>)/g;
+// Only cell values are imported. ExcelJS crashes on DrawingML parts written
+// with a default namespace (<wsDr xmlns=...> instead of <xdr:wsDr>), which
+// non-Excel generators produce, so pictures and their sheet references are
+// removed before parsing. Comment shapes (.vml) are kept.
+async function withoutDrawings(buffer: Buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const drawings = Object.keys(zip.files).filter((name) =>
+    DRAWING_PART.test(name),
+  );
+  if (!drawings.length) return buffer;
+  for (const name of drawings) zip.remove(name);
+  for (const name of Object.keys(zip.files).filter((n) =>
+    WORKSHEET_PART.test(n),
+  )) {
+    const xml = await zip.file(name)!.async("string");
+    zip.file(name, xml.replace(DRAWING_REF, ""));
+  }
+  return zip.generateAsync({ type: "nodebuffer", compression: "STORE" });
+}
 async function loadWorkbook(buffer: Buffer, filename: string) {
   if (!filename.toLowerCase().endsWith(".xlsx"))
     throw new ImportError("รองรับเฉพาะไฟล์ .xlsx");
@@ -107,7 +131,9 @@ async function loadWorkbook(buffer: Buffer, filename: string) {
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(
-      buffer as unknown as Parameters<typeof workbook.xlsx.load>[0],
+      (await withoutDrawings(buffer)) as unknown as Parameters<
+        typeof workbook.xlsx.load
+      >[0],
     );
   } catch {
     throw new ImportError(
