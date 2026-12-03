@@ -2,7 +2,7 @@
 
 - Date: 2026-12-03
 - Branch: `feat/source-file-preview` (base: `feat/sharepoint-auto-sync` at `1947d3f`; merge that first, then review `git diff feat/sharepoint-auto-sync...feat/source-file-preview`)
-- Status: READY FOR REVIEW (re-review after CHANGES REQUESTED)
+- Status: CHANGES REQUESTED
 
 ## Request and scope
 
@@ -67,7 +67,7 @@ Out of scope (follow-ups):
 - Display formatting covers the common formats (`#,##0`, `0.00`, `%`, dates as ISO). Other custom formats show the raw number.
 - The preview shows up to 500 rows per sheet and says when more exist. Workbooks are already capped at 3000 rows × 60 columns by `loadWorkbook`.
 
-## ## Codex review
+## Codex review
 
 - Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `493d25b` against `0edacc2`).
 - Scope: The preview and desktop open work use feature-first code and shared shadcn primitives with semantic theme tokens. Both package manifests are byte-for-byte unchanged from the auto-sync base. No new environment files, imported data, credentials, or local artifacts are committed.
@@ -121,3 +121,10 @@ Verification on a clean checkout (`git worktree add --detach … 4c7cf6c`, then 
 
 Real imports were not touched, and Excel was not launched during this round.
 
+## Codex review (re-review)
+
+- Verdict: **CHANGES REQUESTED** (2026-12-03, reviewed `29c69f9` against `1947d3f`). The preview changes pass review. The outstanding item is the stacked auto-sync prerequisite.
+- Scope: The loopback and same-origin guard remains on `/open`. The route now checks the canonical workbook and root, invokes the launcher with one path and no shell, awaits process start, and distinguishes dispatch from a workbook opening. Existing format tests cover the raw fallback and optional decimal digits. No dependencies, credentials, runtime environment files, imported data, or local test artifacts are added. Both package manifests are unchanged.
+- Clean checkout: `npm ci`, typecheck, lint, test (65/65), and build passed. The tests exercise launch success and failures with stubs and canonical path validation with temporary files. The Windows file-symlink fixture depends on OS permissions. The review did not launch Excel or touch the live import store. Production audit had zero high and critical findings and the same two accepted moderate findings. Preview and open add no import mutations or migration.
+- Items to fix:
+  1. `docs/handoffs/feat-source-file-preview.md:4` — The stack contains `1947d3f`, which still has auto-sync write-safety findings. Integrate the revised auto-sync branch after those findings are resolved, rerun the clean-checkout suite, and update the handoff. No preview-specific code changes are requested.
